@@ -883,6 +883,27 @@ button.row:hover {
 .warning {
   background: var(--surface);
 }
+#sync-status:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  font-size: 14px;
+  margin: 0 0 16px;
+}
+#sync-status button {
+  flex: none;
+  min-height: 40px;
+  padding: 0 10px;
+  margin-left: auto;
+  color: var(--primary);
+  font-weight: 600;
+  border-radius: 9px;
+  background: var(--tint);
+}
 .card > .notice + .secondary {
   margin-bottom: 14px;
 }
@@ -1620,6 +1641,10 @@ dialog p {
   .notice {
     padding: 9px 10px;
     margin: 8px 0 12px;
+  }
+  #sync-status:not([hidden]) {
+    font-size: 13px;
+    padding: 8px 10px;
   }
   .card > .notice + .secondary {
     margin-bottom: 7px;

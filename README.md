@@ -83,7 +83,7 @@ Open the same site on the new device and select **QR sign-in**. On your signed-i
 
 ## Storage and backups
 
-- Signed-in records are server-backed. Account changes require a connection. Open tabs check for new revisions on focus and every 30 seconds. An open form is protected from refresh. A stale save is rejected, so review the latest records before re-entering it. After a lost connection, refresh to check whether a transaction posted.
+- Signed-in records are server-backed. Account changes require a connection. The active tab checks for updates every 30 seconds and when focus or connectivity returns. Brief failures trigger up to two quick retries for reads. For longer outages, use **Retry now**. Open forms keep their drafts in the tab. If a save reply is lost, the app checks the latest records without automatically submitting the change again. Review entries before trying again. Stale revisions are rejected.
 - Signed-out demo and local businesses use the previous browser storage key. They are accessible to anyone using that browser profile, even after you sign out. Hiding balances is a display preference only.
 - To move previous records, open the original non-demo business in the original browser and origin, then use **Settings → Download records (JSON)**. Sign in, choose **Settings → Import records**, review totals and choose a unique business name. A valid import creates a separate shop. The original local copy stays on the device. The API accepts requests up to 1.5 MB, including the import envelope.
 - Exports contain private data in plain text. Keep them secure. Arrange database backups and test restoration separately. Account sync does not protect against accidental changes.

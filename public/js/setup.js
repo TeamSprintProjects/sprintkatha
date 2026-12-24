@@ -1,6 +1,6 @@
-import { icon, themeButton } from "./ui.js";
+import { esc, icon, themeButton } from "./ui.js";
 
-import { load, request, preference, guest, saveGuest } from "./session.js";
+import { loadPreferred, request, guest, saveGuest } from "./session.js";
 import { camera } from "./camera.js";
 const steps = [
   ["name", "Business name", "store", "e.g. Iqbal Traders", 48],
@@ -80,16 +80,22 @@ export async function mountSetup(host, brand) {
   const route = location.hash;
   let live;
   try {
-    try {
-      live = await load(preference("shop"));
-    } catch (e) {
-      if (e.status !== 404) throw e;
-      live = await load();
-    }
-  } catch {
-    live = {};
+    live = await loadPreferred();
+  } catch (error) {
+    if (location.hash !== route) return;
+    // Never turn a failed account lookup into a local-only business.
+    host.innerHTML = `<section class="card unavailable">
+    <h1>Business setup</h1><p class="notice" role="alert">${esc(error.message)}</p>
+    <button type="button" class="primary">Retry</button>
+    <a href="#login" class="secondary">Back to sign in</a></section>`;
+    host.querySelector("button").onclick = () => location.reload();
+    return;
   }
   if (location.hash !== route) return;
+  if (live.owner) {
+    location.replace("#owner");
+    return;
+  }
   const local = guest();
   const current = live.shop || local.businesses[local.active];
   const edit = !!live.user || (editing && !current.demo);

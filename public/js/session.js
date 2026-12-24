@@ -46,35 +46,115 @@ export function preference(name, value) {
     /* The preferences are optional. */
   }
 }
-export async function request(endpoint, data) {
+// Only these operations are safe to repeat after a lost response. In particular,
+// never replay a ledger command, sign-in exchange or QR approval automatically.
+const repeatable = new Set(["state", "providers", "access-info"]);
+const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+async function send(endpoint, data, timeout) {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeout);
   let response, result;
   try {
     response = await fetch("/api/" + endpoint, {
       method: data ? "POST" : "GET",
       cache: "no-store",
       credentials: "same-origin",
-      signal: AbortSignal.timeout(20000),
+      signal: controller.signal,
       headers: data ? { "Content-Type": "application/json" } : {},
       body: data ? JSON.stringify(data) : undefined,
     });
     result = await response.json();
+    if (!result || typeof result !== "object" || Array.isArray(result))
+      throw new Error();
   } catch {
-    throw Error(
-      "Cannot reach the account server. Check your connection and refresh before retrying.",
-    );
+    // An HTML gateway response is not a decision from the account API.
+    // In particular, keep the session and the draft intact.
+    const offline = globalThis.navigator?.onLine === false;
+    const message = offline
+      ? "You’re offline. Reconnect to sync your records."
+      : response
+        ? "The server returned an unexpected response. Please try again."
+        : "The server didn’t respond. Check your connection and try again.";
+    throw Object.assign(new Error(message), {
+      temporary: true,
+      offline,
+      rateLimited: response?.status === 429,
+    });
+  } finally {
+    clearTimeout(timer);
   }
   if (!response.ok)
     throw Object.assign(
-      Error(result.error || "Could not complete the request."),
-      { status: response.status },
+      new Error(result.error || "Could not complete the request."),
+      {
+        status: response.status,
+        temporary:
+          response.status >= 500 || [408, 429].includes(response.status),
+        rateLimited: response.status === 429,
+      },
     );
   return result;
 }
-export function load(shop, revision = -1) {
-  return request(
-    "state?" + new URLSearchParams({ shop: shop || "", revision }),
-  );
+
+export async function request(endpoint, data, timeout = 20000) {
+  const action = endpoint.split("?")[0];
+  const read = repeatable.has(action) && (action !== "state" || !data);
+  const started = Date.now();
+  for (let attempt = 0; ; attempt++) {
+    try {
+      return await send(endpoint, data, timeout);
+    } catch (error) {
+      if (action === "command" && error.temporary && error.status !== 429) {
+        error.uncertain = true;
+        error.message =
+          "Save not confirmed. Check your records before entering this change again.";
+      }
+      if (
+        !read ||
+        !error.temporary ||
+        error.offline ||
+        error.rateLimited ||
+        attempt >= 2 ||
+        Date.now() - started >= 10000
+      )
+        throw error;
+      await wait(attempt === 0 ? 400 : 1400);
+    }
+  }
 }
+export async function load(shop, revision = -1) {
+  const result = await request(
+    "state?" + new URLSearchParams({ shop: shop || "", revision }),
+    undefined,
+    revision < 0 ? 20000 : 10000,
+  );
+  if (result.user === null) return result;
+  const active =
+    Array.isArray(result.shops) &&
+    result.shops.find((s) => s.id === result.active);
+  if (
+    !result.user?.id ||
+    !active ||
+    (shop && shop !== active.id) ||
+    (result.shop
+      ? result.shop.id !== active.id
+      : revision < 0 || active.revision !== revision)
+  )
+    throw new Error("Could not verify these records. Refresh and try again.");
+  return result;
+}
+
+export async function loadPreferred() {
+  const id = preference("shop");
+  try {
+    return await load(id);
+  } catch (error) {
+    if (!id || error.status !== 404) throw error;
+    return load();
+  }
+}
+
 export function connected(result, previous) {
   const { shops, user, active } = result;
   const index = shops.findIndex((b) => b.id === active);

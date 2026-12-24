@@ -6,6 +6,7 @@ import {
   connected,
   guest,
   load,
+  loadPreferred,
   preference,
   request,
   saveGuest,
@@ -47,7 +48,10 @@ let state,
   busy = false,
   sequence = 0,
   polling = false,
-  disconnected = false;
+  syncAgain = false,
+  syncVersion = 0,
+  refreshAfterClose = false,
+  syncIssue = "";
 let db,
   stats,
   series,
@@ -78,12 +82,13 @@ function lock(value) {
 }
 function signOut(reason) {
   sequence++;
+  refreshAfterClose = false;
   modal.close();
   modal.innerHTML = "";
   state = guest();
   cart = {};
   billAccount = "";
-  disconnected = false;
+  setSyncIssue(null);
   root.replaceChildren();
   location.hash = "login";
   if (reason) message(reason);
@@ -117,7 +122,7 @@ async function update(action, data, notice = "", destination = "") {
         return signOut("Sign in again to continue.");
       }
       state = connected(result);
-      disconnected = false;
+      setSyncIssue(null);
       channel?.postMessage("refresh");
     }
     modal.close();
@@ -128,6 +133,13 @@ async function update(action, data, notice = "", destination = "") {
       message(notice + (state.temporary ? " · Temporary session only" : ""));
     return true;
   } catch (e) {
+    if (state.user && e.uncertain) {
+      message("Checking whether your change was saved…");
+      const notice = await checkSave(e);
+      lock(false);
+      if (notice) error(notice);
+      return;
+    }
     lock(false);
     if (state.user && [401, 403, 404].includes(e.status))
       return signOut("Sign in again to continue.");
@@ -141,54 +153,113 @@ async function update(action, data, notice = "", destination = "") {
   }
 }
 
+function showSyncStatus() {
+  const box = $("#sync-status");
+  if (!box) return;
+  box.hidden = !syncIssue;
+  if (!syncIssue) return;
+  box.querySelector("span").textContent = syncIssue;
+  const button = box.querySelector("button");
+  button.disabled = polling;
+  button.textContent = polling ? "Checking…" : "Retry now";
+}
+function setSyncIssue(error) {
+  syncIssue = !error
+    ? ""
+    : error.offline
+      ? "You’re offline. Your saved records will refresh when you reconnect."
+      : error.temporary
+        ? "Couldn’t refresh your records. We’ll try again automatically."
+        : error.message;
+  showSyncStatus();
+}
+
+// A command can reach D1 even if the connection breaks before its reply.
+// Only read the latest revision. Never resend a financial entry automatically.
+async function checkSave(error) {
+  setSyncIssue(error);
+  if (error.offline)
+    return "You’re offline. Save not confirmed. Reconnect and check your records before trying again.";
+  try {
+    const fresh = await load(db.id, db.revision);
+    if (!fresh.user || fresh.user.id !== state.user.id) {
+      signOut();
+      return "Sign in and check your records before retrying.";
+    }
+    setSyncIssue(null);
+    if (fresh.shop || fresh.shops.length !== state.businesses.length) {
+      state = connected(fresh, state);
+      modal.close();
+      render();
+      return "Records changed. Check the latest entries before trying again.";
+    }
+    return "We couldn’t confirm the save. Check your records before trying again.";
+  } catch (e) {
+    setSyncIssue(e);
+    return error.message;
+  }
+}
+
 async function sync() {
   if (
     root.hidden ||
     !state?.user ||
     busy ||
-    polling ||
     document.hidden ||
     $(".camera-panel")
   )
     return;
+  if (polling) {
+    // Coalesce simultaneous focus and visibility events. A command or
+    // another tab can still require a newer read after this one finishes.
+    if (syncVersion !== sequence || syncIssue) syncAgain = true;
+    return;
+  }
   const stamp = sequence;
+  syncVersion = stamp;
   polling = true;
+  showSyncStatus();
   try {
-    const result = await load(db.id, db.revision);
+    let result;
+    try {
+      result = await load(db.id, db.revision);
+    } catch (error) {
+      if (stamp !== sequence) return;
+      if (error.status === 401) return signOut("Your session ended.");
+      if (error.status === 404) return signOut("Your account changed.");
+      setSyncIssue(error);
+      return;
+    }
     if (stamp !== sequence) return;
     if (!result.user || result.user.id !== state.user.id)
       return signOut("Your session ended.");
-    if (document.querySelector("dialog[open]")) return;
+    setSyncIssue(null);
+    if (modal.open) {
+      refreshAfterClose ||= !!result.shop;
+      return;
+    }
     const changed =
       !!result.shop ||
       state.hidden !== (preference("hidden." + state.user.id) === "true");
     state = connected(result, state);
-    if (changed || disconnected) {
-      disconnected = false;
+    if (changed) {
       render();
-      if (changed) message("Updated from another device");
-    }
-  } catch (e) {
-    if (stamp !== sequence) return;
-    if (e.status === 404) return signOut("Your account changed.");
-    if (!disconnected && !modal.open) {
-      disconnected = true;
-      render();
+      message("Updated from another device");
     }
   } finally {
     polling = false;
+    showSyncStatus();
+    if (syncAgain) {
+      syncAgain = false;
+      void sync();
+    }
   }
 }
 async function start() {
   root.replaceChildren();
   let result;
   try {
-    try {
-      result = await load(preference("shop"));
-    } catch (e) {
-      if (e.status !== 404) throw e;
-      result = await load();
-    }
+    result = await loadPreferred();
     if (result.owner) {
       location.replace("#owner");
       return;
@@ -218,9 +289,21 @@ window.addEventListener("storage", (e) => {
 if (channel)
   channel.onmessage = (e) => {
     if (e.data === "session") location.reload();
+    else if (polling) syncAgain = true;
     else sync();
   };
 window.addEventListener("focus", sync);
+window.addEventListener("online", () => {
+  if (!root.hidden && !state && root.querySelector('[data-action="retry"]'))
+    void start();
+  else void sync();
+});
+window.addEventListener("offline", () => {
+  if (state?.user && !navigator.onLine) setSyncIssue({ offline: true });
+});
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) void sync();
+});
 window.addEventListener("pageshow", (e) => {
   if (e.persisted) location.reload();
 });
@@ -704,15 +787,14 @@ function render() {
   const alert = stats.low.length + stats.overdue.length;
   renderLayout(
     root,
-    (disconnected
-      ? '<p class="warning">Connection lost. Reconnect before recording changes.</p>'
-      : "") + content,
+    content,
     page,
     db,
     state.hidden,
     alert > 0 && db.seen !== alert,
     !state.temporary,
   );
+  showSyncStatus();
   document.title =
     (page === "home" ? db.name : menu.find(([id]) => id === page)[1]) +
     " · Sprint Katha";
@@ -1387,7 +1469,7 @@ async function accountForm(action) {
           change ? { ...d, email: state.user.email } : d,
         );
         state = connected(result);
-        disconnected = false;
+        setSyncIssue(null);
         channel?.postMessage("session");
         modal.close();
         modal.innerHTML = "";
@@ -1826,6 +1908,7 @@ async function route(action) {
 document.addEventListener("click", (e) => {
   const button = e.target.closest("button[data-action]");
   if (busy || root.hidden) return;
+  if (button?.dataset.action === "sync") return sync();
   if (button?.dataset.action === "retry") return start();
   if (button?.dataset.action === "guest") {
     state = guest();
@@ -1851,7 +1934,13 @@ document.addEventListener("keydown", (e) => {
   }
 });
 modal.addEventListener("close", () => {
-  if (!modal.open) modal.innerHTML = "";
+  if (!modal.open) {
+    modal.innerHTML = "";
+    if (refreshAfterClose || syncIssue) {
+      refreshAfterClose = false;
+      void sync();
+    }
+  }
 });
 modal.addEventListener("cancel", (e) => {
   if (busy) e.preventDefault();

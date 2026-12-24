@@ -66,39 +66,48 @@ export async function snapshot(db, sql, user, id, revision) {
     "SELECT id,name,owner,opening,revision FROM shops WHERE owner_id=? ORDER BY rowid",
     user.id,
   );
-  // Read the revision and records in the same transaction. Unchanged polls
-  // don't transfer the record collection.
-  const records = sql(
-    `SELECT kind,position,payload FROM records WHERE shop=(
-    SELECT id FROM shops WHERE owner_id=? AND (?='' OR id=?) AND revision!=?
-    ORDER BY rowid LIMIT 1) ORDER BY kind,position`,
-    user.id,
-    id,
-    id,
-    revision,
-  );
-  const [shops, rows, profiles] = await db.batch([
-    list,
-    records,
-    sql(
-      "SELECT profile FROM shop_profiles WHERE shop=(SELECT id FROM shops WHERE owner_id=? AND (?='' OR id=?) ORDER BY rowid LIMIT 1) AND EXISTS(SELECT 1 FROM shops WHERE id=shop_profiles.shop AND revision!=?)",
-      user.id,
-      id,
-      id,
-      revision,
-    ),
-  ]);
-  const active = id ? shops.results.find((s) => s.id === id) : shops.results[0];
-  if (!active) throw new Problem(404, "Business not found.");
-  const result = {
+  const activeShop = (shops) => {
+    const active = id ? shops.find((s) => s.id === id) : shops[0];
+    if (!active) throw new Problem(404, "Business not found.");
+    return active;
+  };
+  const response = (shops, active) => ({
     user: {
       id: user.id,
       email: user.email.replace(/@phone\.sprint\.invalid$/, ""),
     },
-    shops: shops.results,
+    shops,
     active: active.id,
-  };
-  if (active.revision === revision) return result;
+  });
+  // Most polls have no changes. Read just the account's business list once,
+  // avoiding a D1 batch and the record and profile queries in that case.
+  if (id && revision >= 0) {
+    const { results } = await list.run();
+    const active = activeShop(results);
+    if (active.revision === revision) return response(results, active);
+  }
+  // On a change, read fresh metadata and its records in one transaction.
+  // Including the business ID in the check prevents another business with
+  // the same revision from being mistaken for an unchanged snapshot.
+  const selected =
+    "SELECT id FROM shops WHERE owner_id=? AND (?='' OR id=?) ORDER BY rowid LIMIT 1";
+  const [shops, rows, profiles] = await db.batch([
+    list,
+    sql(
+      `SELECT kind,position,payload FROM records WHERE shop=(${selected}) ORDER BY kind,position`,
+      user.id,
+      id,
+      id,
+    ),
+    sql(
+      `SELECT profile FROM shop_profiles WHERE shop=(${selected})`,
+      user.id,
+      id,
+      id,
+    ),
+  ]);
+  const active = activeShop(shops.results);
+  const result = response(shops.results, active);
   const shop = Object.assign(
     newBusiness(active.name, active.owner, active.opening),
     active,

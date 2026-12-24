@@ -85,6 +85,7 @@ function shell(db) {
  <div class="tools">${themeButton()}${tool("calc", "calculator", "Calculator")}${tool("hide", "eye", "Hide balances")}${tool("alerts", "bell", "Notifications")}${tool("search", "search", "Search", "mobile")}</div>
  </header>
  <main id="main" tabindex="-1"><p class="warning" hidden>Storage unavailable. Changes will be lost when this tab closes.</p>
+  <div id="sync-status" role="status" hidden><span></span>${btn("sync", "Retry now")}</div>
   <div id="home-intro" hidden>${heading(db, "home")}${quickLinks()}</div>
   <div id="page-content"></div></main></div>
  <nav class="bottom" aria-label="Mobile">${bottomMenu.map((n) => nav(n)).join("")}</nav>

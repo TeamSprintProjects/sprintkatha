@@ -511,3 +511,29 @@ test("Firebase stays off without a configured project", async (t) => {
     503,
   );
 });
+
+test("Unchanged sync skips the ledger batch, changed sync includes saved payments exactly once", async (t) => {
+  const { call, command, db } = fixture(t);
+  const a = await call("signup", config);
+  const shop = a.body.shop;
+  const poll = () =>
+    call(
+      "state?shop=" + shop.id + "&revision=" + shop.revision,
+      null,
+      a.cookie,
+    );
+  const batch = t.mock.method(db, "batch");
+  const unchanged = await poll();
+  assert.equal(unchanged.status, 200);
+  assert.equal(unchanged.body.shop, undefined);
+  assert.equal(unchanged.body.active, shop.id);
+  assert.equal(batch.mock.callCount(), 0);
+  const entry = { name: "Cash", amount: "23" };
+  const changed = await command(a, "in", entry);
+  assert.equal(changed.status, 200);
+  assert.equal((await command(a, "in", entry)).status, 409);
+  const latest = await poll();
+  assert.equal(latest.body.shop.revision, shop.revision + 1);
+  assert.equal(latest.body.shop.entries.length, 1);
+  assert.equal(latest.body.shop.entries[0].cash, 2300);
+});
