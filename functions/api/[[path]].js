@@ -5,5 +5,6 @@ export function onRequest({ request, env }) {
     request,
     env.DB,
     request.headers.get("CF-Connecting-IP") || "local",
+    env,
   );
 }

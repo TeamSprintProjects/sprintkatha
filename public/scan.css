@@ -1,0 +1,164 @@
+.auth-links {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-top: 20px;
+  gap: 8px;
+  font-weight: 650;
+  color: var(--primary);
+  font-size: 14px;
+}
+.auth-links a {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 32px;
+}
+.auth-links a:hover {
+  text-decoration: underline;
+}
+#access-error:not(:empty) {
+  margin-top: 16px;
+  color: var(--bad);
+}
+#access-error:not(:empty) + * {
+  margin-top: 8px;
+}
+.scan-qr {
+  width: min(100%, 240px);
+  aspect-ratio: 1;
+  display: block;
+  margin: 14px auto;
+  border-radius: 14px;
+  image-rendering: pixelated;
+}
+.compare {
+  display: block;
+  text-align: center;
+  font: 650 26px Outfit;
+  margin: 12px auto;
+  color: var(--primary);
+  letter-spacing: 0.23em;
+}
+#pair-status,
+#refresh-pair,
+#again {
+  margin: 12px 0;
+}
+#pair-status {
+  text-align: center;
+}
+.camera-link {
+  background: var(--tint);
+  padding: 8px 12px;
+  border-radius: 10px;
+}
+.camera-link:hover {
+  background: var(--hover);
+}
+.camera-panel .viewfinder {
+  position: relative;
+  aspect-ratio: 1.45;
+  border-radius: 16px;
+  background: var(--bg);
+  overflow: hidden;
+}
+.viewfinder video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+.viewfinder div {
+  position: absolute;
+  inset: 8%;
+  border: 2px solid #cab7ff;
+  border-radius: 14px;
+  box-shadow: 0 0 0 100px #110a203b;
+  pointer-events: none;
+}
+.scan-status {
+  margin: 14px 0;
+  min-height: 2em;
+}
+.camera-panel summary {
+  cursor: pointer;
+  color: var(--primary);
+  margin: 15px 0;
+  font-weight: 650;
+}
+.camera-panel textarea {
+  display: block;
+  box-sizing: border-box;
+  font: inherit;
+  font-size: 16px;
+  width: 100%;
+  padding: 10px;
+  border-radius: 12px;
+  background: var(--bg);
+  color: var(--ink);
+  margin-bottom: 10px;
+  border: 1px solid var(--border);
+}
+.camera-panel .quiet {
+  margin-top: 15px;
+}
+.camera-panel .inline .primary,
+.inner .inline .primary {
+  margin-top: 0;
+}
+.inner .scanner {
+  margin-top: 12px;
+  min-height: 40px;
+}
+.inner .import-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.inner .import-actions .secondary {
+  font-size: 12px;
+  margin: 0;
+  padding: 6px;
+  min-height: 40px;
+}
+.stock-line {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  margin: 18px 0;
+  padding: 10px;
+}
+.stock-line legend {
+  color: var(--primary);
+}
+.stock-line label {
+  flex: 1;
+  min-width: 92px;
+  margin: 0;
+}
+@media (max-width: 520px) {
+  .quick .section {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+  .quick .section .inline {
+    gap: 8px;
+  }
+  .camera-link {
+    font-size: 12px;
+    padding: 6px;
+  }
+  .auth-links {
+    font-size: 13px;
+  }
+}
+@media print {
+  .scanner,
+  .camera-panel {
+    display: none;
+  }
+}
+[hidden] {
+  display: none !important;
+}

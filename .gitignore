@@ -6,3 +6,5 @@ node_modules/
 .data/
 .dev.vars*
 *.sqlite*
+!.env.example
+public/vendor/

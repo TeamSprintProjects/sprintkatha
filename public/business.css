@@ -1,0 +1,482 @@
+/* Business card preview */
+.setup-shell .welcome-bar {
+  min-height: clamp(60px, 10svh, 96px);
+}
+.setup {
+  width: 100%;
+  max-width: 496px;
+  margin: auto;
+  padding: clamp(8px, 2vh, 32px) 0 calc(clamp(24px, 7vh, 90px) + var(--safe));
+}
+.setup-heading,
+.card-brand,
+.issuer,
+.progress-head,
+.setup-input,
+.logo-drop,
+.step-actions,
+.setup-hint,
+.step-actions a,
+.card-lines > div {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.setup-heading,
+.card-brand,
+.progress-head {
+  justify-content: space-between;
+}
+.setup-heading {
+  margin-bottom: 18px;
+}
+.setup-heading h1 {
+  font-size: clamp(25px, 4vw, 32px);
+}
+.sprint-card {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 258px;
+  padding: 24px 28px;
+  border-radius: 24px;
+  color: white;
+  background:
+    radial-gradient(ellipse 78% 135% at 113% -25%, #19cafe 0%, transparent 82%),
+    radial-gradient(
+      ellipse 92% 85% at 93% 122%,
+      #cf80fb 0%,
+      #8d4efa 45%,
+      transparent 92%
+    ),
+    linear-gradient(114deg, #21206c 0%, #4939bd 56%, #5062f5 100%);
+  box-shadow:
+    inset 0 0 0 1px #ffffff26,
+    0 15px 35px -17px #33288899;
+}
+.guilloche {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke: #fff;
+  opacity: 0.24;
+  stroke-width: 0.85;
+  pointer-events: none;
+}
+.logo-place,
+.code {
+  background: #ffffff20;
+  border: 1px solid #ffffff36;
+  border-radius: 14px;
+}
+.logo-place {
+  display: grid;
+  place-items: center;
+  width: 50px;
+  height: 50px;
+  overflow: hidden;
+}
+.logo-place img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+  background: white;
+}
+.issuer {
+  font: 550 18px Outfit;
+  letter-spacing: -0.5px;
+  gap: 7px;
+}
+.issuer img {
+  width: 18px;
+  filter: brightness(0) invert(1);
+}
+.sprint-card [data-value] {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.card-name [data-value="name"] {
+  font: 570 clamp(23px, 6vw, 31px)/1.2 Outfit;
+  letter-spacing: -0.03em;
+}
+.card-name [data-value="type"] {
+  font-size: 13px;
+  margin-top: 3px;
+  color: #dedbff;
+}
+.card-lines {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 7px 16px;
+  font-size: 13px;
+}
+.card-lines .icon {
+  color: #dfdcff;
+}
+.card-lines .address {
+  grid-column: 1/-1;
+}
+.card-lines .code {
+  grid-row: 1/3;
+  grid-column: 2;
+  align-self: center;
+  letter-spacing: 1px;
+  font-weight: 700;
+  padding: 6px 11px;
+  border-radius: 9px;
+  background: #22116848;
+}
+.setup-form,
+.team-grid article {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+}
+.setup-form {
+  padding: 24px 26px;
+  margin-top: 22px;
+}
+.progress-head {
+  font-size: 13px;
+  font-weight: 650;
+  color: var(--primary);
+  margin-bottom: 20px;
+}
+.step-track {
+  display: flex;
+  gap: 5px;
+  width: 49%;
+}
+.step-track i {
+  flex: 1;
+  height: 4px;
+  border-radius: 8px;
+  background: var(--border);
+}
+.step-track .filled {
+  background: var(--primary);
+}
+.entry-step > label:not(.logo-drop),
+.entry-step h2 {
+  display: block;
+  font: 550 21px Outfit;
+  letter-spacing: -0.4px;
+  margin-bottom: 11px;
+}
+.setup-input,
+.logo-drop {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  border-radius: 13px;
+  padding-inline: 16px;
+  color: var(--muted);
+  gap: 12px;
+}
+.setup-input:focus-within,
+.logo-drop:focus-within {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 15%, transparent);
+}
+.setup-input input,
+.setup-input select {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+  font-size: 16px;
+  background: var(--bg);
+  outline: none;
+  border: 0;
+  height: 52px;
+  padding: 0;
+}
+.setup-input input::placeholder {
+  color: var(--muted);
+}
+.logo-drop {
+  position: relative;
+  border-style: dashed;
+  min-height: 82px;
+  justify-content: center;
+  color: var(--primary);
+  background: var(--tint);
+  border-color: var(--primary);
+}
+.logo-drop input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+.logo-drop small {
+  display: block;
+  color: var(--ink);
+  margin-top: 4px;
+}
+#remove-logo,
+#logo-error:not(:empty) {
+  color: var(--bad);
+  margin-top: 12px;
+  font-size: 13px;
+}
+.step-actions {
+  margin-top: 24px;
+  gap: 12px;
+}
+.step-actions > * {
+  min-height: 48px;
+  border-radius: 13px;
+}
+.step-actions .primary {
+  flex: 1;
+  justify-content: center;
+}
+#welcome #finish {
+  color: var(--on-primary, #201339);
+  text-align: center;
+  line-height: 1.25;
+}
+.setup-hint {
+  margin-top: 16px;
+  justify-content: center;
+  font-size: 12px;
+  gap: 7px;
+}
+/* Team Sprint */
+.team-page {
+  width: 100%;
+  max-width: 850px;
+  padding: clamp(22px, 5vh, 70px) 0;
+  margin: auto;
+}
+.team-page h1,
+.team-page > p {
+  text-align: center;
+}
+.team-page h1 {
+  font-size: clamp(32px, 4vw, 46px);
+  letter-spacing: -0.04em;
+}
+.team-page h1 span,
+.team-grid strong,
+#welcome .team-grid a {
+  color: var(--primary);
+}
+.team-page > p {
+  max-width: 580px;
+  margin: 12px auto 28px;
+  font-size: clamp(14px, 1.55vw, 16px);
+}
+.team-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 22px;
+  margin-bottom: 10px;
+}
+.team-grid article {
+  padding: clamp(22px, 3vw, 34px);
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  background:
+    radial-gradient(ellipse at 0% 0%, var(--tint), transparent 60%),
+    var(--surface);
+}
+.team-grid img {
+  object-fit: cover;
+  object-position: 50% 28%;
+  border-radius: 50%;
+  border: 3px solid var(--surface);
+  outline: 2px solid var(--primary);
+  margin-bottom: 22px;
+}
+.team-grid h2 {
+  font-size: 24px;
+  margin-bottom: 6px;
+}
+.team-grid strong {
+  font-weight: 600;
+}
+.team-grid p {
+  margin: 14px 0 22px;
+  line-height: 1.65;
+}
+.team-grid a {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 18px;
+  border-top: 1px solid var(--border);
+  width: 100%;
+  font-weight: 620;
+}
+.team-grid a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+@media (max-width: 680px) {
+  .team-page {
+    max-width: 450px;
+  }
+  .team-grid {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 16px;
+  }
+  .team-grid img {
+    width: 90px;
+    height: 90px;
+    margin-bottom: 18px;
+  }
+}
+@media (max-width: 520px), (max-height: 720px) {
+  .setup {
+    padding-block: 10px calc(20px + var(--safe));
+  }
+  .setup-heading {
+    margin-bottom: 14px;
+  }
+  .sprint-card {
+    min-height: 218px;
+    gap: 14px;
+    padding: 19px 21px;
+    border-radius: 20px;
+  }
+  .logo-place {
+    width: 43px;
+    height: 43px;
+    border-radius: 12px;
+  }
+  .logo-place .icon {
+    width: 23px;
+  }
+  .issuer {
+    font-size: 16px;
+  }
+  .issuer img {
+    width: 16px;
+  }
+  .card-lines {
+    font-size: 12px;
+    gap: 6px 10px;
+  }
+  .setup-form {
+    padding: 19px;
+    margin-top: 16px;
+    border-radius: 19px;
+  }
+  .progress-head {
+    margin-bottom: 15px;
+  }
+  .step-actions {
+    margin-top: 18px;
+  }
+  .step-actions > * {
+    padding: 0 13px;
+  }
+  .setup-hint {
+    margin-top: 12px;
+  }
+}
+@media (max-width: 365px) {
+  .setup-form,
+  .sprint-card {
+    padding: 16px;
+  }
+  .step-actions {
+    gap: 8px;
+  }
+  .step-actions > * {
+    padding: 0 10px;
+    font-size: 13px;
+  }
+  #finish svg {
+    display: none;
+  }
+  .setup-hint {
+    font-size: 11px;
+  }
+  .setup-input {
+    padding-inline: 11px;
+    gap: 7px;
+  }
+}
+/* Show unabridged details when reviewing the completed card. */
+.setup:has(.review:not([hidden])) .sprint-card [data-value] {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 520px) and (max-height: 690px) {
+  .setup-shell .welcome-bar {
+    min-height: 52px;
+  }
+  .setup {
+    padding-block: 4px calc(8px + var(--safe));
+  }
+  .setup-heading {
+    margin-bottom: 10px;
+  }
+  .setup-heading h1 {
+    font-size: 23px;
+  }
+  .sprint-card {
+    min-height: 186px;
+    padding: 14px 17px;
+    gap: 10px;
+  }
+  .logo-place {
+    width: 36px;
+    height: 36px;
+    border-radius: 10px;
+  }
+  .card-name [data-value="name"] {
+    font-size: 22px;
+  }
+  .card-lines {
+    row-gap: 4px;
+  }
+  .setup-form {
+    padding: 14px 16px;
+    margin-top: 12px;
+  }
+  .progress-head,
+  .entry-step > label:not(.logo-drop),
+  .entry-step h2 {
+    margin-bottom: 8px;
+  }
+  .entry-step > label:not(.logo-drop),
+  .entry-step h2 {
+    font-size: 18px;
+  }
+  .setup-input input,
+  .setup-input select {
+    height: 46px;
+  }
+  .logo-drop {
+    min-height: 60px;
+  }
+  #remove-logo {
+    margin-top: 6px;
+  }
+  .step-actions {
+    margin-top: 12px;
+  }
+  .step-actions > * {
+    min-height: 44px;
+  }
+  .setup-hint {
+    margin-top: 8px;
+  }
+}

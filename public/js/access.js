@@ -1,0 +1,201 @@
+import { request, load } from "./session.js";
+import { esc, icon } from "./ui.js";
+const $ = (selector) => document.querySelector(selector);
+export async function qr(canvas, text) {
+  const { default: make } = await import("../vendor/qr.js");
+  make.stringToBytes = (s) => Array.from(new TextEncoder().encode(s));
+  const code = make(0, "M");
+  code.addData(text);
+  code.make();
+  const n = code.getModuleCount(),
+    scale = 8;
+  canvas.width = canvas.height = (n + 8) * scale;
+  const c = canvas.getContext("2d");
+  c.fillStyle = "#fff";
+  c.fillRect(0, 0, canvas.width, canvas.height);
+  c.fillStyle = "#101119";
+  for (let y = 0; y < n; y++)
+    for (let x = 0; x < n; x++)
+      if (code.isDark(y, x))
+        c.fillRect((x + 4) * scale, (y + 4) * scale, scale, scale);
+}
+export function pairingId(text) {
+  const prefix = location.origin + "/#approve/";
+  return text.startsWith(prefix) &&
+    /^[a-f0-9]{64}$/.test(text.slice(prefix.length))
+    ? text.slice(prefix.length)
+    : null;
+}
+function proceed(result) {
+  if (typeof BroadcastChannel === "function")
+    new BroadcastChannel("sk-session").postMessage("session");
+  history.replaceState(
+    null,
+    "",
+    result.linked ? "#settings" : result.created ? "#setup" : "#home",
+  );
+  location.reload();
+}
+export async function startGoogle(link = false) {
+  const { url, id, secret } = await request("google-start", { link });
+  sessionStorage.setItem("sk.oauth", JSON.stringify({ id, secret }));
+  location.assign(url);
+}
+export async function callback(query) {
+  const state = JSON.parse(sessionStorage.getItem("sk.oauth") || "null");
+  sessionStorage.removeItem("sk.oauth");
+  if (!state || state.id !== query.get("state") || !query.get("code"))
+    throw Error("Google sign-in was cancelled or expired. Try again.");
+  proceed(
+    await request("google-finish", { ...state, code: query.get("code") }),
+  );
+}
+
+let stop = () => {};
+export function leaveAccess() {
+  stop();
+  stop = () => {};
+}
+export async function activate(screen, query) {
+  const form = $(".signin form"),
+    box = $("#access-error");
+  const fail = (e) => {
+    if (!box?.isConnected) return;
+    if (screen === "google" || screen === "oauth")
+      $(".signin .subtitle").textContent = "Could not finish Google sign-in.";
+    box.textContent = e.message;
+  };
+  try {
+    if (screen === "oauth") {
+      await callback(query);
+      return;
+    }
+    if (screen === "google") {
+      await startGoogle();
+      return;
+    }
+    if (screen === "phone" || screen === "link-phone") {
+      const link = screen === "link-phone";
+      let proof;
+      form.onsubmit = async (e) => {
+        e.preventDefault();
+        const button = form.querySelector("button");
+        if (button.disabled) return;
+        button.disabled = true;
+        box.textContent = "";
+        try {
+          if (proof) {
+            const auth = await request("phone-finish", {
+              ...proof,
+              code: form.code.value,
+            });
+            return proceed(auth);
+          }
+          const phone = form.phone.value;
+          proof = await request("phone-start", { phone, link });
+          if (!form.isConnected) return;
+          form.innerHTML =
+            '<label class="phone-label" for="sms">6-digit code sent to ' +
+            esc(phone) +
+            "</label>" +
+            '<div class="phone-field"><input id="sms" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required maxlength="6"></div>' +
+            '<button class="choice phone">Verify number</button><button type="button" class="link" id="again" disabled>Resend in 60s</button>';
+          form.code.focus();
+          let seconds = 60;
+          const again = $("#again");
+          again.onclick = () => location.reload();
+          const timer = setInterval(() => {
+            if (!--seconds || !form.isConnected) {
+              clearInterval(timer);
+              again.disabled = false;
+              again.textContent = "Request another code";
+              return;
+            }
+            again.textContent = "Resend in " + seconds + "s";
+          }, 1000);
+          stop = () => clearInterval(timer);
+        } catch (e) {
+          fail(e);
+        } finally {
+          button.disabled = false;
+        }
+      };
+      return;
+    }
+    if (screen === "device") {
+      const canvas = $("#device-qr");
+      const { id, secret, digits, ttl } = await request("pair-start", {});
+      if (!canvas.isConnected) return;
+      const credentials = { id, secret };
+      let closed = false,
+        timer;
+      stop = () => {
+        closed = true;
+        clearTimeout(timer);
+        request("pair-cancel", credentials).catch(() => {});
+      };
+      await qr(canvas, location.origin + "/#approve/" + id);
+      if (closed) return;
+      $("#compare").textContent = digits;
+      const expires = Date.now() + ttl;
+      const poll = async () => {
+        if (closed) return;
+        try {
+          const seconds = Math.ceil((expires - Date.now()) / 1000);
+          if (seconds < 1) throw Error("Code expired. Start again.");
+          $("#pair-status").textContent =
+            "Waiting for approval · " + seconds + "s";
+          const result = await request("pair-status", credentials);
+          if (closed) return;
+          if (result.approved) {
+            canvas.hidden = true;
+            $("#pair-status").textContent = "Approved for " + result.account;
+            const finish = $("#pair-finish");
+            finish.hidden = false;
+            finish.onclick = async () => {
+              finish.disabled = true;
+              try {
+                proceed(await request("pair-finish", credentials));
+              } catch (e) {
+                fail(e);
+                finish.disabled = false;
+              }
+            };
+          } else timer = setTimeout(poll, 2000);
+        } catch (e) {
+          if (!closed) {
+            canvas.hidden = true;
+            $("#pair-status").textContent = "";
+            fail(e);
+          }
+        }
+      };
+      poll();
+      return;
+    }
+    if (screen === "login") {
+      const current = await load();
+      if (current.user && box.isConnected) {
+        $(".signin").innerHTML =
+          '<h1>Welcome back</h1><p class="subtitle">' +
+          esc(current.user.email) +
+          '</p><div class="methods"><a href="#home" class="choice phone">Open dashboard</a><a class="choice guest" href="#settings">Manage account</a></div>';
+      }
+    }
+  } catch (e) {
+    fail(e);
+  }
+}
+export const phoneScreen = (
+  link = false,
+) => `<h1>${link ? "Link mobile number" : "Phone sign-in"}</h1>
+<p class="subtitle">We’ll send a verification code by SMS. Carrier charges may apply.</p>
+<form><label class="phone-label" for="mobile-number">Mobile number</label>
+<div class="phone-field"><span>+92</span><input id="mobile-number" type="tel" name="phone" autocomplete="tel-national" inputmode="tel" placeholder="300 1234567" maxlength="18" required></div>
+<button class="choice phone">Send code ${icon("arrow-right", 18)}</button></form>`;
+export const deviceScreen = `<h1>Connect this device</h1>
+<p class="subtitle">On your signed-in phone, open Sprint Camera and scan this QR. Compare the six digits before approving.</p>
+<canvas class="scan-qr" id="device-qr" aria-label="One-time sign-in QR"></canvas>
+<strong class="compare" id="compare"></strong><p id="pair-status" role="status"></p>
+<button class="choice phone" id="pair-finish" hidden>Sign in on this device</button>
+<button class="link" id="refresh-pair" type="button">Get a new code</button>`;

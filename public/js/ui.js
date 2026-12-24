@@ -1,11 +1,14 @@
+import { paths } from "./icons.js";
 export const icon = (n, size = 20) =>
-  `<svg aria-hidden="true" class="icon" width="${size}" height="${size}" viewBox="0 0 24 24"><use href="assets/icons.svg#${n}"></use></svg>`;
+  `<svg aria-hidden="true" class="icon" width="${size}" height="${size}" viewBox="0 0 24 24">${paths[n]}</svg>`;
 export const esc = (value) =>
   String(value).replace(/[<>&"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 export const btn = (action, content, cls = "", hint = "") =>
   `<button type="button" data-action="${action}" class="${cls}" ${hint ? 'title="' + esc(hint) + '" aria-label="' + esc(hint) + '"' : ""}>${content}</button>`;
 export const tool = (action, symbol, hint, cls = "") =>
   btn(action, icon(symbol), "tool " + cls, hint);
+export const themeButton = () =>
+  `<button type="button" class="tool theme-switch" aria-label="Toggle light and dark mode" title="Toggle light and dark mode">${icon("sun", 19)}${icon("moon", 19)}</button>`;
 export const go = (action, label) =>
   btn(action, label + icon("arrow-up-right", 16), "link");
 export const tile = (symbol, col) =>
@@ -65,18 +68,10 @@ export const bottomMenu = [
   ["inventory", "Stock", "package"],
   ["more", "More", "menu"],
 ];
-export function layout(content, page, db, hidden, unread) {
+function shell(db) {
   const brand = '<img src="assets/sprint.svg" width="30" height="36" alt="">';
-  const nav = ([id, label, symbol], bottom = false) => {
-    const current = bottom
-      ? page === "customers" || page === "suppliers"
-        ? "khata"
-        : !bottomMenu.some((x) => x[0] === page)
-          ? "more"
-          : page
-      : page;
-    return `<button type="button" data-action="${id}" ${current === id ? 'aria-current="page"' : ""}>${icon(symbol, 21)}<span>${label}</span></button>`;
-  };
+  const nav = ([id, label, symbol]) =>
+    btn(id, icon(symbol, 21) + "<span>" + label + "</span>");
   return `<button data-action="skip" class="skip">Skip to content</button>
  <aside>${btn("home", brand, "mark", "Sprint Katha home")}<nav aria-label="Main">${menu
    .slice(0, 8)
@@ -87,18 +82,77 @@ export function layout(content, page, db, hidden, unread) {
  ${btn("home", brand + "Sprint Katha", "brand")}
  ${btn("switch", '<span class="store">' + icon("store", 18) + "</span><span>Switch business</span>" + icon("chevron-down", 15), "switch", "Switch business")}
  ${btn("search", icon("search", 18) + "<span>Search anything…</span><kbd>Ctrl K</kbd>", "search", "Search")}
- <div class="tools">${tool("calc", "calculator", "Calculator")}${tool("hide", hidden ? "eye-off" : "eye", hidden ? "Show balances" : "Hide balances")}${tool("alerts", "bell", "Notifications", unread ? "unread" : "")}${tool("search", "search", "Search", "mobile")}</div>
+ <div class="tools">${themeButton()}${tool("calc", "calculator", "Calculator")}${tool("hide", "eye", "Hide balances")}${tool("alerts", "bell", "Notifications")}${tool("search", "search", "Search", "mobile")}</div>
  </header>
- <main id="main" tabindex="-1">${content}</main></div>
- <nav class="bottom" aria-label="Mobile">${bottomMenu.map((n) => nav(n, true)).join("")}</nav>
+ <main id="main" tabindex="-1"><p class="warning" hidden>Storage unavailable. Changes will be lost when this tab closes.</p>
+  <div id="home-intro" hidden>${heading(db, "home")}${quickLinks()}</div>
+  <div id="page-content"></div></main></div>
+ <nav class="bottom" aria-label="Mobile">${bottomMenu.map((n) => nav(n)).join("")}</nav>
  ${btn("customer", icon("user-round-plus", 26), "fab", "Add customer")}`;
+}
+
+// The chrome and illustrated shortcuts stay mounted between dashboard updates.
+// Only replace the page body when its displayed content has actually changed.
+let previousContent;
+export function renderLayout(root, content, page, db, hidden, unread, canSave) {
+  if (!root.querySelector("#page-content")) {
+    root.innerHTML = shell(db);
+    previousContent = undefined;
+  }
+  const mobilePage = ["customers", "suppliers"].includes(page)
+    ? "khata"
+    : bottomMenu.some(([id]) => id === page)
+      ? page
+      : "more";
+  for (const button of root.querySelectorAll(
+    "aside nav button, aside footer [data-action=settings], .bottom button",
+  )) {
+    const active =
+      button.dataset.action === (button.closest(".bottom") ? mobilePage : page);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  const profile = root.querySelector(".profile");
+  const ownerTitle = db.owner + " · Switch business";
+  if (profile.title !== ownerTitle) {
+    profile.title = ownerTitle;
+    profile.setAttribute("aria-label", ownerTitle);
+    profile.innerHTML = face(db.owner, 0);
+  }
+  const privacy = root.querySelector("header [data-action=hide]");
+  const label = hidden ? "Show balances" : "Hide balances";
+  if (privacy.title !== label) {
+    privacy.innerHTML = icon(hidden ? "eye-off" : "eye");
+    privacy.title = label;
+    privacy.setAttribute("aria-label", label);
+  }
+  root
+    .querySelector("header [data-action=alerts]")
+    .classList.toggle("unread", unread);
+  root.querySelector("main .warning").hidden = canSave;
+  const intro = root.querySelector("#home-intro");
+  intro.hidden = page !== "home";
+  if (!intro.hidden) {
+    intro.querySelector("h1").textContent = db.name;
+    const tag = intro.querySelector(".tag");
+    tag.textContent = db.id
+      ? "Account"
+      : (db.demo ? "Demo" : "Local") + " · Sign in";
+    tag.dataset.action = db.id ? "settings" : "welcome";
+    tag.title = db.id ? "Account settings" : "Sign in";
+    tag.setAttribute("aria-label", tag.title);
+  }
+  if (content !== previousContent) {
+    root.querySelector("#page-content").innerHTML = content;
+    previousContent = content;
+  }
 }
 export function heading(db, page, cta = "") {
   const name = menu.find((x) => x[0] === page)?.[1];
-  return `<div class="heading"><div><div class="name"><h1>${esc(page === "home" ? db.name : name)}</h1>${db.id ? btn("settings", "Account", "tag", "Account settings") : btn("login", (db.demo ? "Demo" : "Local") + " · Sign in", "tag", "Sign in")}</div>${page === "home" ? dateLine() : "<p>" + esc(db.name) + "</p>"}</div>${cta}</div>`;
+  return `<div class="heading"><div><div class="name"><h1>${esc(page === "home" ? db.name : name)}</h1>${db.id ? btn("settings", "Account", "tag", "Account settings") : btn("welcome", (db.demo ? "Demo" : "Local") + " · Sign in", "tag", "Sign in")}</div>${page === "home" ? dateLine() : "<p>" + esc(db.name) + "</p>"}</div>${cta}</div>`;
 }
-export function quickLinks() {
-  return `<section class="quick">${title("Quick links", go("more", "All tools"))}<div class="links">${actions.map(([id, label, , col]) => btn(id, '<img src="assets/' + id + '.svg" alt="">' + icon("arrow-up-right", 17) + "<span>" + label + "</span>", "shortcut " + col)).join("")}</div></section>`;
+function quickLinks() {
+  return `<section class="quick">${title("Quick links", '<div class="inline">' + btn("scan", icon("scan", 18) + "Sprint Camera", "link camera-link") + go("more", "All tools") + "</div>")}<div class="links">${actions.map(([id, label, , col]) => btn(id, '<img src="assets/' + id + '.svg" alt="">' + icon("arrow-up-right", 17) + "<span>" + label + "</span>", "shortcut " + col)).join("")}</div></section>`;
 }
 export function graph(series, hide) {
   if (hide)
@@ -127,7 +181,7 @@ export function graph(series, hide) {
   return `<div class="plot">
  <div class="curve" id="curve" tabindex="0" role="slider" aria-label="Cash in hand by day" aria-valuemin="1" aria-valuemax="${series.length}" aria-valuenow="${series.length}">
  <svg preserveAspectRatio="none" viewBox="0 0 600 146" aria-hidden="true"><defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#a18aff" stop-opacity=".43"/><stop offset="1" stop-color="#9976ef" stop-opacity="0"/></linearGradient></defs>
- ${[20, 68, 116].map((y) => '<path d="M0 ' + y + 'h600" stroke="#ffffff20" stroke-dasharray="3 5"/>').join("")}<path d="${d}V146H0Z" fill="url(#shade)"/><path d="${d}" stroke="#b69aff" stroke-width="3" vector-effect="non-scaling-stroke" fill="none"/></svg>
+ ${[20, 68, 116].map((y) => '<path d="M0 ' + y + 'h600" class="grid-line" stroke="#ffffff20" stroke-dasharray="3 5"/>').join("")}<path d="${d}V146H0Z" fill="url(#shade)"/><path d="${d}" class="trend-line" pathLength="1" stroke="#b69aff" stroke-width="3" vector-effect="non-scaling-stroke" fill="none"/></svg>
  <b style="top:${(last * 100) / 146}%"></b><output></output></div>
  <div class="ticks">${Array.from({ length: 7 }, (_, i) => "<span>" + (i === 6 ? "Today" : shortDate(series[Math.round((i * (series.length - 1)) / 6)].time)) + "</span>").join("")}</div></div>`;
 }

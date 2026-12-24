@@ -50,6 +50,14 @@ export function insertShop(sql, uid, id, shop) {
       ),
     );
   }
+  if (shop.profile)
+    statements.push(
+      sql(
+        "INSERT INTO shop_profiles VALUES(?,?)",
+        id,
+        JSON.stringify(shop.profile),
+      ),
+    );
   return statements;
 }
 
@@ -69,11 +77,24 @@ export async function snapshot(db, sql, user, id, revision) {
     id,
     revision,
   );
-  const [shops, rows] = await db.batch([list, records]);
+  const [shops, rows, profiles] = await db.batch([
+    list,
+    records,
+    sql(
+      "SELECT profile FROM shop_profiles WHERE shop=(SELECT id FROM shops WHERE owner_id=? AND (?='' OR id=?) ORDER BY rowid LIMIT 1) AND EXISTS(SELECT 1 FROM shops WHERE id=shop_profiles.shop AND revision!=?)",
+      user.id,
+      id,
+      id,
+      revision,
+    ),
+  ]);
   const active = id ? shops.results.find((s) => s.id === id) : shops.results[0];
   if (!active) throw new Problem(404, "Business not found.");
   const result = {
-    user: { id: user.id, email: user.email },
+    user: {
+      id: user.id,
+      email: user.email.replace(/@phone\.sprint\.invalid$/, ""),
+    },
     shops: shops.results,
     active: active.id,
   };
@@ -83,6 +104,8 @@ export async function snapshot(db, sql, user, id, revision) {
     active,
   );
   for (const r of rows.results) shop[r.kind].push(JSON.parse(r.payload));
+  if (profiles.results[0])
+    shop.profile = JSON.parse(profiles.results[0].profile);
   shop.entries.reverse();
   return { ...result, shop };
 }
@@ -147,6 +170,14 @@ export async function execute(db, sql, user, input) {
         ),
       );
   }
+  if (action === "profile")
+    writes.push(
+      sql(
+        "INSERT OR REPLACE INTO shop_profiles VALUES(?,?)",
+        id,
+        JSON.stringify(shop.profile),
+      ),
+    );
   await db.batch(writes);
   shop.revision++;
   Object.assign(

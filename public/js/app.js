@@ -1,3 +1,4 @@
+import { tools, scanButton } from "./scan-tools.js";
 import { DAY, dayKey, history, summary, toPaisa } from "./ledger.js";
 import {
   connected,
@@ -20,11 +21,10 @@ import {
   graph,
   heading,
   icon,
-  layout,
+  renderLayout,
   match,
   menu,
   pair,
-  quickLinks,
   row,
   shortDate,
   tile,
@@ -82,7 +82,8 @@ function signOut(reason) {
   cart = {};
   billAccount = "";
   disconnected = false;
-  historyHome();
+  root.replaceChildren();
+  location.hash = "login";
   if (reason) message(reason);
 }
 async function update(action, data, notice = "", destination = "") {
@@ -139,7 +140,15 @@ async function update(action, data, notice = "", destination = "") {
 }
 
 async function sync() {
-  if (!state?.user || busy || polling || document.hidden) return;
+  if (
+    root.hidden ||
+    !state?.user ||
+    busy ||
+    polling ||
+    document.hidden ||
+    $(".camera-panel")
+  )
+    return;
   const stamp = sequence;
   polling = true;
   try {
@@ -147,7 +156,7 @@ async function sync() {
     if (stamp !== sequence) return;
     if (!result.user || result.user.id !== state.user.id)
       return signOut("Your session ended.");
-    if (modal.open) return;
+    if (document.querySelector("dialog[open]")) return;
     const changed =
       !!result.shop ||
       state.hidden !== (preference("hidden." + state.user.id) === "true");
@@ -169,7 +178,7 @@ async function sync() {
   }
 }
 async function start() {
-  root.innerHTML = '<div class="empty">Opening Sprint Katha…</div>';
+  root.replaceChildren();
   let result;
   try {
     try {
@@ -189,7 +198,7 @@ async function start() {
       "</section>";
     return;
   }
-  render();
+  refresh();
 }
 window.addEventListener("storage", (e) => {
   if (!state || busy) return;
@@ -211,13 +220,19 @@ window.addEventListener("pageshow", (e) => {
 });
 setInterval(sync, 30000);
 const currency = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+const currencyCode = () => db?.profile?.currency || "PKR";
+const unit = () => (currencyCode() === "PKR" ? "Rs" : currencyCode());
 function money(n, sign = false) {
   const prefix = n < 0 ? "− " : sign && n > 0 ? "+ " : "";
   return (
     '<span class="money">' +
     (state.hidden
       ? "••••••"
-      : prefix + "<small>Rs</small> " + currency.format(Math.abs(n) / 100)) +
+      : prefix +
+        "<small>" +
+        esc(unit()) +
+        "</small> " +
+        currency.format(Math.abs(n) / 100)) +
     "</span>"
   );
 }
@@ -326,8 +341,6 @@ function khata() {
 }
 function dashboard() {
   return (
-    heading(db, page) +
-    quickLinks() +
     '<div class="grid">' +
     trend() +
     '<section class="card summary">' +
@@ -395,7 +408,8 @@ function lists() {
   } else if (page === "inventory") {
     rows = db.stock
       .map((p, i) =>
-        match(p.name, q) && (filter === "All" || p.qty < 5)
+        match(p.name + " " + (p.barcode || ""), q) &&
+        (filter === "All" || p.qty < 5)
           ? row(
               "product:" + i,
               p.name,
@@ -540,7 +554,8 @@ function otherPage() {
       "Business",
       pair("Name", esc(db.name)) +
         pair("Owner", esc(db.owner)) +
-        pair("Currency", "PKR") +
+        pair("Currency", currencyCode()) +
+        go("share-card", "Business QR") +
         pair("Time zone", "Asia/Karachi") +
         row(
           "switch",
@@ -582,15 +597,41 @@ function otherPage() {
       state.user
         ? pair("Signed in as", esc(state.user.email)) +
             '<div class="inline">' +
-            btn("password", "Change password", "secondary") +
+            btn("devices", "Sign-in & devices", "secondary") +
             btn("logout", "Sign out", "secondary") +
             "</div>"
         : '<p class="notice">Sign in to access your businesses across devices. You can import browser records from a JSON backup after signing in.</p><div class="inline">' +
-            btn("login", "Sign in", "primary") +
+            btn("welcome", "Sign in", "primary") +
             btn("signup", "Create account", "secondary") +
             "</div>",
     ) +
-    "</div>"
+    card(
+      "Special settings",
+      row(
+        "special",
+        "Camera & scanning",
+        "Language, automatic capture and CNIC privacy",
+        icon("chevron-right", 18),
+        tile("scan", "violet"),
+      ) +
+        (state.user
+          ? row(
+              "scan:pair",
+              "Connect a device",
+              "Scan a sign-in QR",
+              icon("chevron-right", 18),
+              tile("smartphone", "blue"),
+            )
+          : "") +
+        row(
+          "contacts",
+          "Import a customer",
+          "Phone contacts, vCard or CSV",
+          icon("chevron-right", 18),
+          tile("users", "green"),
+        ),
+    ) +
+    '</div><div class="settings-links"><a href="#login">Welcome screen</a><a href="#card">Business setup</a><a href="#guide">How it works</a><a href="#about">About Team Sprint</a><a href="#terms">Terms &amp; conditions</a><a href="#privacy">Privacy policy</a></div>'
   );
 }
 function clock() {
@@ -606,6 +647,7 @@ function clock() {
 }
 let renderedDay;
 function render() {
+  if (root.hidden) return;
   current();
   renderedDay = dayKey(Date.now());
   page = menu.find(([id]) => location.hash === "#" + id)?.[0] || "home";
@@ -616,18 +658,16 @@ function render() {
         ? listPage()
         : otherPage();
   const alert = stats.low.length + stats.overdue.length;
-  root.innerHTML = layout(
-    (state.temporary
-      ? '<p class="warning">Storage unavailable. Changes will be lost when this tab closes.</p>'
-      : "") +
-      (disconnected
-        ? '<p class="warning">Connection lost. Reconnect before recording changes.</p>'
-        : "") +
-      content,
+  renderLayout(
+    root,
+    (disconnected
+      ? '<p class="warning">Connection lost. Reconnect before recording changes.</p>'
+      : "") + content,
     page,
     db,
     state.hidden,
     alert > 0 && db.seen !== alert,
+    !state.temporary,
   );
   document.title =
     (page === "home" ? db.name : menu.find(([id]) => id === page)[1]) +
@@ -646,6 +686,15 @@ function refresh() {
   filter = "All";
   query = "";
   render();
+  if (!root.hidden) {
+    const action = location.hash.slice(1);
+    if (action === "email" || action.startsWith("approve/")) {
+      window.history.replaceState(null, "", "#home");
+      if (action === "email") {
+        if (!state.user) accountForm("login");
+      } else scanTools().approve(action.slice(8));
+    }
+  }
   window.scrollTo(0, 0);
 }
 function navigate(id) {
@@ -654,14 +703,16 @@ function navigate(id) {
 }
 window.addEventListener("hashchange", refresh);
 setInterval(() => {
-  if (!state) return;
+  if (!state || root.hidden) return;
   if (renderedDay !== dayKey(Date.now()) && !modal.open) render();
   else clock();
 }, 10000);
 
 function error(text) {
-  if (modal.open) $("#error").textContent = text;
-  else message(text);
+  if (modal.open) {
+    $("#error").textContent = text;
+    $("#error").scrollIntoView({ block: "nearest" });
+  } else message(text);
 }
 function show(name, body) {
   modal.innerHTML =
@@ -689,7 +740,7 @@ const textField = (label, name = "name", value = "") =>
   field(label, name, 'required maxlength="48" pattern=".*\\S.*"', value);
 const rupees = (label = "Amount (Rs)", value = "") =>
   field(
-    label,
+    label.replace("(Rs)", "(" + unit() + ")"),
     "amount",
     'required type="text" inputmode="decimal" maxlength="12" placeholder="0.00"',
     value,
@@ -733,8 +784,28 @@ function partyForm(supplier, id) {
     p = stats.all[id];
   form(
     (p ? "Edit " : "Add ") + label,
-    textField("Full name", "name", p?.name) +
+    (p
+      ? ""
+      : '<div class="inline import-actions">' +
+        scanButton(label, "Scan card") +
+        btn("contacts:" + label, "Contacts", "secondary") +
+        btn("contacts-file:" + label, "VCF / CSV", "secondary") +
+        "</div>") +
+      textField("Full name", "name", p?.name) +
       phone(p?.phone) +
+      field(
+        "Email (optional)",
+        "email",
+        'type="email" maxlength="120"',
+        p?.email,
+      ) +
+      field("Address (optional)", "address", 'maxlength="160"', p?.address) +
+      field(
+        "CNIC (optional, with consent)",
+        "cnic",
+        'maxlength="15" inputmode="numeric" autocomplete="off"',
+        p?.cnic,
+      ) +
       (p
         ? ""
         : rupees(
@@ -766,6 +837,9 @@ function party(id) {
       money(p.balance) +
       "</div>" +
       (p.phone ? pair("Phone", esc(p.phone)) : "") +
+      (p.email ? pair("Email", esc(p.email)) : "") +
+      (p.address ? pair("Address", esc(p.address)) : "") +
+      (p.cnic ? pair("CNIC", "•••••-•••••••-" + esc(p.cnic.slice(-1))) : "") +
       (p.due ? pair("Due date", esc(p.due)) : "") +
       pair("Opening balance", money(p.opening)) +
       '<div class="inline">' +
@@ -800,7 +874,8 @@ function partyEntry(id, settle) {
         : "Give credit";
   form(
     name,
-    pair(p.name, money(p.balance)) +
+    scanButton("party", "Read amount from bill") +
+      pair(p.name, money(p.balance)) +
       rupees() +
       field("Note (optional)", "note", 'maxlength="80"') +
       (settle ? "" : dateField()),
@@ -811,7 +886,9 @@ function partyEntry(id, settle) {
 function cashForm(incoming) {
   form(
     incoming ? "Cash in" : "Cash out",
-    rupees() + textField("Description"),
+    scanButton(incoming ? "in" : "out", "Scan a bill") +
+      rupees() +
+      textField("Description"),
     "Save entry",
     (d) => update(incoming ? "in" : "out", d, "Cash entry saved"),
   );
@@ -856,9 +933,16 @@ function stockForm(id) {
   }
   form(
     item ? "Restock" : "Add stock",
-    (item
-      ? pair(item.name, item.qty + " in stock")
-      : textField("Product name")) +
+    (item ? "" : scanButton("stock", "Scan label or invoice")) +
+      (item
+        ? pair(item.name, item.qty + " in stock")
+        : textField("Product name")) +
+      field(
+        "Barcode or SKU (optional)",
+        "barcode",
+        'maxlength="48"',
+        item?.barcode,
+      ) +
       field(
         "Quantity to add",
         "qty",
@@ -890,6 +974,7 @@ function bill() {
     "<p>" +
       esc(modeLabel()) +
       "</p>" +
+      scanButton("bill", "Scan product") +
       items +
       '<label>Payment<select id="billAccount"><option value="">Cash · Walk-in customer</option>' +
       stats.customers
@@ -902,7 +987,9 @@ function bill() {
             "</option>",
         )
         .join("") +
-      '</select></label><div id="split" hidden><label>Cash paid now (Rs)<input id="paid" inputmode="decimal" maxlength="12" value="0"></label><p>Enter 0 for full credit. Any remaining amount goes to the customer’s khata.</p>' +
+      '</select></label><div id="split" hidden><label>Cash paid now (' +
+      esc(unit()) +
+      ')<input id="paid" inputmode="decimal" maxlength="12" value="0"></label><p>Enter 0 for full credit. Any remaining amount goes to the customer’s khata.</p>' +
       dateField() +
       '</div><div id="total"></div>' +
       btn("record", "Save bill", "primary"),
@@ -993,7 +1080,7 @@ function search() {
       .filter((p) => match(p.name + " " + (p.phone || ""), q))
       .map((x) => partyRow(x));
     const products = db.stock.map((p, i) =>
-      match(p.name, q)
+      match(p.name + " " + (p.barcode || ""), q)
         ? row(
             "product:" + i,
             p.name,
@@ -1075,7 +1162,9 @@ function remind(id) {
     p.name +
     ", your balance with " +
     db.name +
-    " is Rs " +
+    " is " +
+    unit() +
+    " " +
     currency.format(p.balance / 100) +
     (p.due ? ", due " + p.due : "") +
     ". Thank you.";
@@ -1160,7 +1249,11 @@ function report() {
           ].join(","),
         );
         download(
-          "Date,Time,Account,Entry,Note,Method,Cash PKR,Khata change PKR\r\n" +
+          "Date,Time,Account,Entry,Note,Method,Cash " +
+            currencyCode() +
+            ",Khata change " +
+            currencyCode() +
+            "\r\n" +
             records.join("\r\n"),
           "text/csv",
           "csv",
@@ -1366,6 +1459,38 @@ function attendanceForm(id) {
   };
   day.onchange();
 }
+function scanTools() {
+  return tools({
+    db,
+    user: state.user,
+    hidden: state.hidden,
+    show,
+    error,
+    form,
+    field,
+    partyForm,
+    stockForm,
+    cashForm,
+    update,
+    label: unit(),
+    addToCart(data) {
+      const i = db.stock.findIndex(
+        (p) =>
+          (data.barcode && p.barcode === data.barcode) ||
+          (data.name && p.name.toLowerCase() === data.name.toLowerCase()),
+      );
+      if (i < 0)
+        return error(
+          "No match. Add this product and its barcode in Inventory first.",
+        );
+      if ((cart[i] || 0) >= db.stock[i].qty)
+        return error("No more stock available.");
+      cart[i] = (cart[i] || 0) + 1;
+      billTotal();
+      $("#qty" + i).scrollIntoView({ block: "center" });
+    },
+  });
+}
 async function route(action) {
   const [a, b] = action.split(":"),
     i = +b;
@@ -1375,6 +1500,38 @@ async function route(action) {
     return navigate(a);
   }
   switch (a) {
+    case "special":
+      return scanTools().settings();
+    case "share-card":
+      return scanTools().share();
+    case "devices":
+      return scanTools().devices();
+    case "welcome":
+      return navigate("login");
+    case "link-google":
+      try {
+        await scanTools().startGoogle(true);
+      } catch (e) {
+        error(e.message);
+      }
+      return;
+    case "link-phone":
+      return navigate("link-phone");
+    case "revoke":
+      try {
+        await request("revoke-others", {});
+        modal.close();
+        message("Other devices signed out");
+      } catch (e) {
+        error(e.message);
+      }
+      return;
+    case "contacts":
+      return scanTools().importContact(b === "supplier", !!b);
+    case "contacts-file":
+      return scanTools().file(b === "supplier", !!b);
+    case "scan":
+      return scanTools().scan(b);
     case "close":
       return modal.close();
     case "switch":
@@ -1398,7 +1555,7 @@ async function route(action) {
           primary("new", "New business") +
           (state.user
             ? go("logout", "Sign out")
-            : go("login", "Sign in or create account")),
+            : go("welcome", "Sign in or create account")),
       );
     case "shop":
       return update("switch", { index: i }, "Business switched", "home");
@@ -1418,7 +1575,11 @@ async function route(action) {
     case "more":
       return show(
         "All tools",
-        [...actions, ...menu.slice(1)]
+        [
+          ["scan", "Sprint Camera", "scan", "violet"],
+          ...actions,
+          ...menu.slice(1),
+        ]
           .map(([id, label, symbol, col]) =>
             row(
               id,
@@ -1593,8 +1754,8 @@ async function route(action) {
       download(
         JSON.stringify({
           version: 1,
-          currency: "PKR",
-          unit: "paisa",
+          currency: currencyCode(),
+          unit: currencyCode() === "PKR" ? "paisa" : "minor",
           business,
         }),
         "application/json",
@@ -1606,7 +1767,7 @@ async function route(action) {
 }
 document.addEventListener("click", (e) => {
   const button = e.target.closest("button[data-action]");
-  if (busy) return;
+  if (busy || root.hidden) return;
   if (button?.dataset.action === "retry") return start();
   if (button?.dataset.action === "guest") {
     state = guest();
@@ -1625,7 +1786,7 @@ document.addEventListener("click", (e) => {
   }
 });
 document.addEventListener("keydown", (e) => {
-  if (!state || busy || modal.open) return;
+  if (!state || root.hidden || busy || modal.open || $(".camera-panel")) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     search();

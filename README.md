@@ -4,9 +4,10 @@ Team Sprint’s Counter dashboard for shop owners. Run the same application on N
 
 ## Start locally
 
-Use Node.js 22.13 or later. Node 24 is recommended. There are no npm dependencies.
+Use Node.js 22.13 or later. Node 24 is recommended. Install the locked dependencies first. The build copies the scanner libraries and language packs into the site.
 
 ```sh
+npm ci
 npm test
 npm run dev
 ```
@@ -15,12 +16,44 @@ Open http://localhost:3000/. The Node server initializes `.data/counter.sqlite` 
 
 ## First use
 
-1. The first visit opens the demo counter. Select **Demo · Sign in → Create account** or go to **Settings → Create account**. Enter an email, password, owner, shop name and opening cash. The new shop starts with empty books.
+1. Choose **Email & password → Create account** on the welcome screen. Enter an email, password, owner, shop name and opening cash. The new shop starts with empty books.
 2. Store the private recovery code in a password manager. **Forgot password?** takes this code and your email. Changing or resetting a password signs out other devices and replaces the code. Email is a login identifier. There is no email verification or mail-based reset. Losing both the password and recovery code prevents self-service recovery.
 3. Use the circular customer shortcut to open a khata. Add credit or receive cash. Supplier payments decrease cash. Open a party to edit contact details, review a running statement, or prepare a customer reminder. WhatsApp opens a draft for you to review and send.
 4. Add products in **Inventory**. Set quantity to add to zero when changing just the price. In **New bill**, walk-in sales are paid in cash. For a named customer, enter the cash paid now. Zero gives full credit. The unpaid portion increases the customer balance. The sale, stock deduction and cash update commit together.
 5. Open a transaction to print it or save it as a PDF. To correct a mistake, select **Reverse entry**, enter the reason and confirm. The original remains visible. An offset is posted today and sold quantities return to stock. Reverse related payments first if the credit reversal would make a balance negative.
-6. In **Staff**, record attendance and cash payments. These are staff records only. The owner is the sole login for their businesses. **Reports → Cash report** includes a date range, print view and CSV download. All money is PKR in integer paisa. Dates follow Asia/Karachi.
+6. In **Staff**, record attendance and cash payments. These are staff records only. The owner is the sole login for their businesses. **Reports → Cash report** includes a date range, print view and CSV download. PKR is the default. Each business uses a single currency in integer minor units. Currency changes are restricted once records exist. Dates follow Asia/Karachi.
+
+## Configure Google and phone sign-in
+
+Set the variables in [.env.example](.env.example) as **server-side secrets** in Cloudflare Pages. For Node development, copy the template to `.env` at the repository root and restart the server. Never place credentials in `public`, commits, screenshots or chat.
+
+| Provider | Settings | Verification |
+| --- | --- | --- |
+| Google | Create an OAuth **Web application** client. Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`. | Register your exact site root including the trailing slash, for example `https://shop.example.com/` or `http://localhost:3000/`. The app uses the authorization code flow with PKCE and Google’s verified email and subject. |
+| Twilio | Create a **Verify** service with six-digit SMS codes. Set `TWILIO_ACCOUNT_SID`, `TWILIO_AUTH_TOKEN` and `TWILIO_VERIFY_SERVICE_SID`. | Allow delivery to Pakistan, check account and sender restrictions, and enable fraud and spending controls before exposing SMS publicly. Verify charges may apply. The app accepts +92 mobile numbers. |
+
+Redeploy after setting secrets. Check availability with a same-origin request from your site's browser console.
+
+```js
+await fetch("/api/providers", {method:"POST",headers:{"Content-Type":"application/json"},body:"{}"}).then(r=>r.json())
+```
+
+A true flag only confirms configuration is present. Test both live paths with accounts you control. The test suite simulates providers and never sends SMS. Missing credentials disable the corresponding flow. Email/password and QR access work independently.
+
+For an existing account, use **Settings → Sign-in & devices** to link an unused Google account or verified phone number first. A verified address matching an existing password account does not silently grant access. A first sign-in with an unlinked identity can create a separate account and opens the business setup screen. Provider-only users should set up an additional method before losing access to their phone or Google account.
+
+## Connect a second device
+
+Open the same site on the new device and select **QR sign-in**. On your signed-in device, open **Sprint Camera** and scan the QR. Compare the six digits, approve only your own device and confirm the account on the new screen. The QR expires after two minutes. It contains a request ID, never the session cookie or redemption secret. The browser displaying the QR retains the separate secret in memory. Use **Settings → Sign-in & devices → Sign out other devices** to revoke other sessions.
+
+## Sprint Camera and contact import
+
+- The camera requires HTTPS or localhost and permission. Images and OCR run in the browser using locally served ZXing-WASM and Tesseract.js. First use downloads several MB from this site. Allow time on slower phones. Upload a clear photo or paste text when camera access is unavailable.
+- Open **Settings → Special settings → Camera & scanning** for the preferred lens, automatic document capture, English or English plus Urdu OCR, and CNIC autofill. CNIC number autofill is off by default. Only collect with permission. Saved ID numbers appear in the account, browser records or plain JSON exports. Photos are not retained. Scanning does not verify identity or read encrypted government chip data.
+- Open **Add customer** or **Add supplier** and use **Scan card**, **Contacts**, or **VCF / CSV**. Choose one contact to review. Native Contact Picker support depends on the browser. CSV columns can include Name, Phone, Email and Address. Files are limited to 2 MB and the first 5,000 contacts. Use the search box to find a contact.
+- **Settings → Business setup** saves contact details and a resized logo. **Business QR** generates a contact vCard. Share this QR separately from device authorization codes.
+- Scan a product barcode to match inventory or open a new product. Unknown barcodes need a name and price. In **New bill**, scanning a known product increments the cart. Common QR formats include vCard, MECARD, tel, and JSON with name, barcode, price and qty fields.
+- Scan a printed receipt or invoice and review the total before choosing **Cash in** or **Cash out**. Select **Add to stock** to review detected rows. Verify quantities and selling prices. Scanned unit prices may be purchase prices. Matching product names restock existing items. Cash and stock are separate operations. OCR can miss lines or misread digits, particularly with handwriting, blur or unusual layouts. Every scan requires confirmation before saving.
 
 ## Storage and backups
 
@@ -33,15 +66,16 @@ Open http://localhost:3000/. The Node server initializes `.data/counter.sqlite` 
 
 Use a separate D1 database for preview deployments. Keep production data out of pull request previews.
 
-1. In Cloudflare, create the database and apply [the schema](migrations/0001_counter.sql) in the D1 console. Alternatively, with an authenticated Wrangler CLI, run the following commands for a database named `sprint-katha`.
+1. In Cloudflare, create the database and apply [the base schema](migrations/0001_counter.sql) and then [access and profiles](migrations/0002_access.sql) in the D1 console. Alternatively, with an authenticated Wrangler CLI, run the following commands for a database named `sprint-katha`.
 
    ```sh
    npx wrangler@4 d1 create sprint-katha
    npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0001_counter.sql
+   npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0002_access.sql
    ```
 
-2. Connect the repository to Pages with the project root at the repository root, production branch `main`, framework preset **None**, no build command and output directory `public`. Pages compiles `functions/api/[[path]].js` separately. Use a recent compatibility date (tested with 2026-01-01).
-3. In Pages settings, bind the D1 database as **DB** for each environment and redeploy. Use HTTPS. A missing binding returns HTTP 503 on `/api/state`. A signed-out request with the binding present returns `{"user":null}`.
+2. Connect the repository to Pages with the project root at the repository root, production branch `main`, framework preset **None**, build command `npm run build` and output directory `public`. Pages compiles `functions/api/[[path]].js` separately. Use a recent compatibility date (tested with 2026-01-01).
+3. In Pages settings, bind the D1 database as **DB** for each environment. Set the provider secrets above and redeploy. Use HTTPS. A missing binding returns HTTP 503 on `/api/state`. A signed-out request with the binding present returns `{"user":null}`.
 4. Test signup, sign-in from another browser, a split sale, a reversal, export and restore before entering live data. Check your Workers CPU and D1 limits against expected traffic and book sizes. Authentication uses PBKDF2-SHA-256 with 600,000 iterations. The app loads one business’s entire ledger when it changes, so benchmark large books before deployment.
 
 ## Implementation
@@ -51,4 +85,4 @@ Use a separate D1 database for preview deployments. Keep production data out of 
 - `public/js/commands.js` validates operations and imports. The server runs these rules against persisted data. Local mode uses the same rules. `public/js/ledger.js` computes balances and cash history.
 - `npm test` uses in-memory SQLite and covers accounts, session revocation, owner isolation, concurrent sales, import integrity, cash, credit, payroll entries and reversals.
 
-See the [asset notices](public/assets/NOTICE.txt) for fonts and Lucide icons.
+See the [asset notices](public/assets/NOTICE.txt) for fonts, Lucide icons and scanning libraries. Team Sprint profiles and photos are from [Muhammad Idrees](https://midrees.pages.dev/) and [Ashraf Ali](https://ashrafali.pages.dev/).

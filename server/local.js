@@ -10,12 +10,13 @@ export function openStore(file = ":memory:") {
   db.exec(
     "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;",
   );
-  db.exec(
-    readFileSync(
-      new URL("../migrations/0001_counter.sql", import.meta.url),
-      "utf8",
-    ),
-  );
+  for (const file of ["0001_counter", "0002_access"])
+    db.exec(
+      readFileSync(
+        new URL(`../migrations/${file}.sql`, import.meta.url),
+        "utf8",
+      ),
+    );
   return {
     prepare(query) {
       const stmt = db.prepare(query);
@@ -41,6 +42,10 @@ export function openStore(file = ":memory:") {
   };
 }
 const types = {
+  jpeg: "image/jpeg",
+  webp: "image/webp",
+  wasm: "application/wasm",
+  gz: "application/octet-stream",
   html: "text/html; charset=utf-8",
   js: "text/javascript; charset=utf-8",
   css: "text/css",
@@ -86,6 +91,7 @@ export function server(store) {
           }),
           store,
           req.socket.remoteAddress,
+          process.env,
         );
         res
           .writeHead(result.status, Object.fromEntries(result.headers))
@@ -96,7 +102,7 @@ export function server(store) {
       const type = types[file.split(".").pop()];
       if (
         !Object.hasOwn(types, file.split(".").pop()) ||
-        !/^\/(?:js\/|assets\/)?[\w.-]+$/.test(file)
+        !/^\/(?:js\/|assets\/|vendor\/)?[\w.-]+$/.test(file)
       )
         throw Error();
       const asset = readFileSync(folder + file.slice(1));
@@ -116,6 +122,11 @@ if (
   process.argv[1] &&
   pathToFileURL(process.argv[1]).href === import.meta.url
 ) {
+  try {
+    process.loadEnvFile();
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+  }
   mkdirSync(".data", { recursive: true, mode: 0o700 });
   const port = Number(process.env.PORT || 3000);
   const host = process.env.CODEX_PREVIEW_HOST ? "0.0.0.0" : "127.0.0.1";

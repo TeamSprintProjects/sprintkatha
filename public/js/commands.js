@@ -48,7 +48,23 @@ function contact(d) {
         /^\d{7,15}$/.test(phone.replace(/\D/g, ""))),
     "Check the phone number, including area code.",
   );
-  return { name: text(d.name), phone };
+  const address = text(d.address ?? "", 160, false),
+    email = text(d.email ?? "", 120, false);
+  const cnic = text(d.cnic ?? "", 15, false).replace(/-/g, "");
+  check(!cnic || /^\d{13}$/.test(cnic), "CNIC must have 13 digits.");
+  check(
+    !email || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email),
+    "Check the contact email.",
+  );
+  return {
+    name: text(d.name),
+    phone,
+    address,
+    email,
+    cnic: cnic
+      ? cnic.slice(0, 5) + "-" + cnic.slice(5, 12) + "-" + cnic.slice(12)
+      : "",
+  };
 }
 function amount(d) {
   const n = toPaisa(d.amount);
@@ -58,8 +74,34 @@ function amount(d) {
 function row(items, id) {
   return items[integer(id, items.length - 1)];
 }
+function profile(d) {
+  const currency = text(d.currency ?? "PKR", 3);
+  check(
+    ["PKR", "USD", "GBP", "AED", "EUR", "SAR"].includes(currency),
+    "Unknown currency.",
+  );
+  const logo = text(d.logo ?? "", 150000, false);
+  check(
+    !logo || /^data:image\/(jpeg|webp|png);base64,[a-zA-Z0-9+/]+=*$/.test(logo),
+    "Choose a smaller logo.",
+  );
+  return {
+    currency,
+    logo,
+    phone: text(d.phone ?? "", 24, false),
+    type: text(d.type ?? "", 48, false),
+    address: text(d.address ?? "", 100, false),
+  };
+}
+function barcode(value) {
+  const code = text(value ?? "", 48, false);
+  check(!code || /^[\w./-]+$/.test(code), "Check your product code.");
+  return code;
+}
 export function createShop(d) {
-  return newBusiness(text(d.name), text(d.owner), toPaisa(d.amount));
+  const shop = newBusiness(text(d.name), text(d.owner), toPaisa(d.amount));
+  if (d.profile) shop.profile = profile(d.profile);
+  return shop;
 }
 export function checkTotals(db) {
   const totals = summary(db);
@@ -134,6 +176,21 @@ export function change(db, action, d) {
     case "reverse":
       reverse(db, d);
       break;
+    case "profile": {
+      const next = profile(d.profile);
+      check(
+        (db.profile?.currency || "PKR") === next.currency ||
+          (!db.entries.length &&
+            !db.stock.length &&
+            !db.opening &&
+            !db.parties.length),
+        "Choose the original currency for this business. Existing amounts cannot be converted.",
+      );
+      db.name = text(d.name);
+      db.owner = text(d.owner);
+      db.profile = next;
+      break;
+    }
     case "edit":
       db.name = text(d.name);
       db.owner = text(d.owner);
@@ -177,7 +234,30 @@ export function change(db, action, d) {
         cash: action === "in" ? amount(d) : -amount(d),
       });
       break;
+    case "stock-list": {
+      check(
+        Array.isArray(d.items) && d.items.length > 0 && d.items.length <= 50,
+        "Choose 1 to 50 products.",
+      );
+      for (const item of d.items) {
+        const id = db.stock.findIndex(
+          (p) => p.name.toLowerCase() === text(item.name).toLowerCase(),
+        );
+        change(db, "stock", {
+          name: item.name,
+          qty: item.qty,
+          amount: item.amount,
+          id: id < 0 ? null : id,
+        });
+      }
+      break;
+    }
     case "stock": {
+      const code = barcode(d.barcode ?? db.stock[d.id]?.barcode);
+      check(
+        !code || !db.stock.some((p, i) => p.barcode === code && i !== d.id),
+        "That code belongs to another product.",
+      );
       const price = amount(d);
       check(
         ["number", "string"].includes(typeof d.qty) && /^\d{1,5}$/.test(d.qty),
@@ -188,13 +268,14 @@ export function change(db, action, d) {
         const item = row(db.stock, d.id);
         item.qty = integer(item.qty + qty, 999999999);
         item.price = price;
+        item.barcode = code;
       } else {
         const name = text(d.name);
         check(
           !db.stock.some((p) => p.name.toLowerCase() === name.toLowerCase()),
           "Open this product in Inventory to restock it.",
         );
-        db.stock.push({ name, qty, price });
+        db.stock.push({ name, qty, price, barcode: code });
       }
       break;
     }
@@ -262,8 +343,8 @@ export function restore(file, name) {
   const source = file?.business;
   check(
     file?.version === 1 &&
-      file.currency === "PKR" &&
-      file.unit === "paisa" &&
+      file.currency === (source?.profile?.currency || "PKR") &&
+      file.unit === (file.currency === "PKR" ? "paisa" : "minor") &&
       source &&
       !source.demo,
     "Choose a Sprint Katha business export (not a demo).",
@@ -273,6 +354,7 @@ export function restore(file, name) {
     text(source.owner),
     integer(source.opening),
   );
+  if (source.profile) db.profile = profile(source.profile);
   const timestamp = (n) => integer(n, 8640000000000000);
   db.parties = source.parties.map((p) => {
     check(typeof p.supplier === "boolean");
@@ -286,9 +368,12 @@ export function restore(file, name) {
   });
   db.stock = source.stock.map((p) => ({
     name: text(p.name),
+    barcode: barcode(p.barcode),
     price: integer(p.price, 99999999999, 1),
     qty: integer(p.qty, 999999999),
   }));
+  const codes = db.stock.map((p) => p.barcode).filter(Boolean);
+  check(new Set(codes).size === codes.length, "Duplicate product codes.");
   for (const p of source.staff) {
     db.staff.push({ ...contact(p), role: text(p.role), attendance: {} });
     for (const [day, status] of Object.entries(p.attendance || {})) {

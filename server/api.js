@@ -1,3 +1,4 @@
+import { access, random, digest, hex } from "./access.js";
 import { createShop } from "../public/js/commands.js";
 import {
   execute,
@@ -9,13 +10,6 @@ import {
 } from "./store.js";
 
 const utf8 = new TextEncoder();
-const hex = (bytes) =>
-  Array.from(new Uint8Array(bytes), (x) =>
-    x.toString(16).padStart(2, "0"),
-  ).join("");
-const random = () => hex(crypto.getRandomValues(new Uint8Array(32)));
-const digest = async (text) =>
-  hex(await crypto.subtle.digest("SHA-256", utf8.encode(text)));
 const lifetime = 7 * 86400;
 const invalid = () => new Problem(401, "Sign in again to access your records.");
 export const limit = 1500000;
@@ -39,6 +33,7 @@ async function passwordHash(
   return [iterations, salt, hex(bits)].join(":");
 }
 async function matches(password, hash) {
+  if (hash === "!") return false;
   const [rounds, salt] = hash.split(":");
   const actual = await passwordHash(password, salt, Number(rounds));
   let diff = 0;
@@ -46,7 +41,7 @@ async function matches(password, hash) {
     diff |= actual.charCodeAt(i) ^ hash.charCodeAt(i);
   return diff === 0 && actual.length === hash.length;
 }
-async function rateLimit(db, sql, ip, email) {
+async function rateLimit(db, sql, ip, email, perAccount = 15, perAddress = 60) {
   const now = Date.now(),
     expiry = now + 900000;
   const bucket = async (value) =>
@@ -62,7 +57,10 @@ async function rateLimit(db, sql, ip, email) {
     await bucket("ip:" + ip),
     await bucket("email:" + email),
   ]);
-  if (address.results[0].hits > 60 || account.results[0].hits > 15)
+  if (
+    address.results[0].hits > perAddress ||
+    account.results[0].hits > perAccount
+  )
     throw new Problem(429, "Too many attempts. Try again in 15 minutes.");
 }
 function credentials(data) {
@@ -76,6 +74,8 @@ function credentials(data) {
     data.password.length > 128
   )
     throw new Problem(400, "Use a password with 12 to 128 characters.");
+  if (email.endsWith("@phone.sprint.invalid"))
+    throw new Problem(400, "Use phone sign-in.");
   return email;
 }
 async function auth(db, sql, ip, action, data, session) {
@@ -176,7 +176,7 @@ async function body(request) {
   return data;
 }
 
-export async function handle(request, db, ip) {
+export async function handle(request, db, ip, env = {}) {
   const headers = new Headers({
     "Cache-Control": "no-store",
     "X-Content-Type-Options": "nosniff",
@@ -263,9 +263,40 @@ export async function handle(request, db, ip) {
       cookie(result.token);
       return reply(result.body);
     }
-    if (!user) throw invalid();
-    if (action === "command") return reply(await execute(db, sql, user, data));
-    throw new Problem(404, "Endpoint not found.");
+    if (action === "command") {
+      if (!user) throw invalid();
+      return reply(await execute(db, sql, user, data));
+    }
+    const issue = async (owner, writes = [], created = false) => {
+      const session = random();
+      await db.batch([
+        ...writes,
+        sql(
+          "INSERT INTO sessions VALUES(?,?,?,?)",
+          await digest(session),
+          owner.id,
+          owner.generation,
+          Date.now() + lifetime * 1000,
+        ),
+      ]);
+      cookie(session);
+      return { signedIn: true, created };
+    };
+    return reply(
+      await access({
+        action,
+        db,
+        sql,
+        user,
+        hash,
+        data,
+        env,
+        ip,
+        origin: url.origin,
+        issue,
+        throttle: (key, max, net) => rateLimit(db, sql, ip, key, max, net),
+      }),
+    );
   } catch (err) {
     if (err instanceof Problem)
       return reply({ error: err.message }, err.status);
@@ -273,6 +304,8 @@ export async function handle(request, db, ip) {
       return reply({ error: stale().message }, 409);
     if (err.message.includes("UNIQUE constraint failed: shops."))
       return reply({ error: "A business already uses this name." }, 400);
+    if (err.message.includes("UNIQUE constraint failed: identities."))
+      return reply({ error: "This method is already linked." }, 409);
     if (err.message.includes("UNIQUE constraint failed: owners.email"))
       return reply({ error: "This email is already registered." }, 409);
     console.error("Counter API error", action, err.name);
