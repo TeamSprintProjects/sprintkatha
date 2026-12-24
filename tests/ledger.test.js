@@ -1,0 +1,82 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {
+  toPaisa,
+  summary,
+  history,
+  dayKey,
+  applyParty,
+  addEntry,
+  newBusiness,
+  sale,
+  demo,
+} from "../public/js/ledger.js";
+
+test("currency inputs use exact integer paisa", () => {
+  assert.equal(toPaisa("0.10") + toPaisa("0.2"), 30);
+  assert.equal(toPaisa("5000"), 500000);
+  for (const invalid of ["12.345", "1e4", "NaN", "-3", "0xF"])
+    assert.throws(() => toPaisa(invalid));
+});
+test("cash flow rolls over on the Pakistan day boundary", () => {
+  const db = newBusiness("Shop", "Owner", 100);
+  const midnight = Date.parse("2026-01-31T19:00:00Z");
+  addEntry(db, { cash: 320, time: midnight - 1 });
+  addEntry(db, { cash: -90, time: midnight });
+  assert.equal(dayKey(midnight), "2026-02-01");
+  assert.equal(summary(db, midnight).net, -90);
+  assert.deepEqual(
+    history(db, 2, midnight).map((x) => x.amount),
+    [420, 330],
+  );
+});
+test("sample dashboard reconciles with the entries", () => {
+  const db = demo(),
+    s = summary(db);
+  assert.equal(s.cash, 18425000);
+  assert.equal(s.payable, 3215000);
+  assert.equal(s.receivable, 8640000);
+  assert.equal(s.overdue.length, 3);
+});
+test("credit, settlement and overpayment protection work for either side of the ledger", () => {
+  const db = newBusiness("Shop", "A", 10000);
+  db.parties = [
+    { name: "Buyer", supplier: false, opening: 0 },
+    { name: "Seller", supplier: true, opening: 0 },
+  ];
+  applyParty(db, 0, 3000, false, "", "2025-02-01");
+  applyParty(db, 1, 2000, false);
+  assert.equal(summary(db).cash, 10000);
+  applyParty(db, 0, 3000, true);
+  assert.equal(summary(db).overdue.length, 0);
+  applyParty(db, 1, 1000, true);
+  assert.equal(summary(db).payable, 1000);
+  assert.equal(summary(db).cash, 12000);
+  assert.throws(() => applyParty(db, 1, 1001, true));
+  assert.equal(summary(db).cash, 12000);
+});
+test("cash and credit bills update inventory once and keep historical prices", () => {
+  const db = newBusiness("Shop", "A");
+  db.parties.push({ name: "Buyer", opening: 0 });
+  db.stock = [
+    { name: "Tea", qty: 5, price: 14525 },
+    { name: "Rice", qty: 2, price: 100 },
+  ];
+  sale(db, { 0: 2 });
+  sale(db, { 0: 1, 1: 1 }, 0);
+  assert.equal(summary(db).cash, 29050);
+  assert.equal(summary(db).receivable, 14625);
+  assert.deepEqual(
+    db.stock.map((p) => p.qty),
+    [2, 1],
+  );
+  db.stock[0].price = 34500;
+  assert.equal(db.entries[0].lines[0].price, 14525);
+  assert.throws(() => sale(db, { 0: 1, 1: 2 }));
+  assert.throws(() => sale(db, { 0: 1 }, 4));
+  assert.deepEqual(
+    db.stock.map((p) => p.qty),
+    [2, 1],
+  );
+  assert.equal(db.entries.length, 2);
+});

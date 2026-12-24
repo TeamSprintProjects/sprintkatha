@@ -1,0 +1,164 @@
+export const icon = (n, size = 20) =>
+  `<svg aria-hidden="true" class="icon" width="${size}" height="${size}" viewBox="0 0 24 24"><use href="assets/icons.svg#${n}"></use></svg>`;
+export const esc = (value) =>
+  String(value).replace(/[<>&"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
+export const btn = (action, content, cls = "", hint = "") =>
+  `<button type="button" data-action="${action}" class="${cls}" ${hint ? 'title="' + esc(hint) + '" aria-label="' + esc(hint) + '"' : ""}>${content}</button>`;
+export const tool = (action, symbol, hint, cls = "") =>
+  btn(action, icon(symbol), "tool " + cls, hint);
+export const go = (action, label) =>
+  btn(action, label + icon("arrow-up-right", 16), "link");
+export const tile = (symbol, col) =>
+  `<span class="tile ${col}">${icon(symbol, 21)}</span>`;
+export const empty = (txt, symbol = "inbox") =>
+  `<div class="empty">${icon(symbol, 28)}${esc(txt)}</div>`;
+export const title = (name, control = "") =>
+  `<div class="section"><h2>${esc(name)}</h2>${control}</div>`;
+export const pair = (label, content) =>
+  `<div class="pair"><span>${esc(label)}</span><strong>${content}</strong></div>`;
+export const row = (action, name, sub = "", end = "", symbol = "", cls = "") =>
+  `<button type="button" class="row ${cls}" data-action="${action}">${symbol}<span class="who">${esc(name)}${sub ? "<small>" + esc(sub) + "</small>" : ""}</span>${end}</button>`;
+export const face = (name, i) =>
+  `<span class="face ${["violet", "orange", "pink", "cyan", "green", "blue"][i % 6]}">${esc(
+    name
+      .trim()
+      .split(/\s+/)
+      .slice(0, 2)
+      .map((x) => x[0])
+      .join("")
+      .toUpperCase(),
+  )}</span>`;
+export const fmt = (time, options) =>
+  new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Karachi",
+    ...options,
+  }).format(time);
+export const shortDate = (d) => fmt(d, { month: "short", day: "numeric" });
+export const timeOf = (d) =>
+  fmt(d, { hour: "numeric", minute: "2-digit", hour12: true });
+export const dateLine = () =>
+  `<div class="date">${icon("calendar-days", 16)}<span id="date"></span><i></i>${icon("clock-3", 16)}<time></time></div>`;
+export const match = (text, query) =>
+  text.toLowerCase().includes(query.trim().toLowerCase());
+export const menu = [
+  ["home", "Home", "house"],
+  ["customers", "Customers", "users"],
+  ["suppliers", "Suppliers", "truck"],
+  ["cash", "Cash book", "wallet"],
+  ["bills", "Bills", "receipt-text"],
+  ["inventory", "Inventory", "package"],
+  ["reports", "Reports", "chart-no-axes-combined"],
+  ["staff", "Staff", "contact-round"],
+  ["settings", "Settings", "settings-2"],
+];
+export const actions = [
+  ["bill", "New bill", "receipt-text", "violet"],
+  ["in", "Cash in", "arrow-down-left", "green"],
+  ["out", "Cash out", "arrow-up-right", "red"],
+  ["stock", "Add stock", "package-plus", "orange"],
+  ["reminders", "Reminders", "bell-ring", "blue"],
+];
+export const bottomMenu = [
+  menu[0],
+  ["khata", "Khata", "book-open"],
+  menu[4],
+  ["inventory", "Stock", "package"],
+  ["more", "More", "menu"],
+];
+export function layout(content, page, db, hidden, unread) {
+  const brand = '<img src="assets/sprint.svg" width="30" height="36" alt="">';
+  const nav = ([id, label, symbol], bottom = false) => {
+    const current = bottom
+      ? page === "customers" || page === "suppliers"
+        ? "khata"
+        : !bottomMenu.some((x) => x[0] === page)
+          ? "more"
+          : page
+      : page;
+    return `<button type="button" data-action="${id}" ${current === id ? 'aria-current="page"' : ""}>${icon(symbol, 21)}<span>${label}</span></button>`;
+  };
+  return `<button data-action="skip" class="skip">Skip to content</button>
+ <aside>${btn("home", brand, "mark", "Sprint Katha home")}<nav aria-label="Main">${menu
+   .slice(0, 8)
+   .map((n) => nav(n))
+   .join("")}</nav>
+ <footer>${nav(menu[8])}${btn("switch", face(db.owner, 0), "profile", db.owner + " · Switch business")}</footer></aside>
+ <div class="shell"><header>
+ ${btn("home", brand + "Sprint Katha", "brand")}
+ ${btn("switch", '<span class="store">' + icon("store", 18) + "</span><span>Switch business</span>" + icon("chevron-down", 15), "switch", "Switch business")}
+ ${btn("search", icon("search", 18) + "<span>Search anything…</span><kbd>Ctrl K</kbd>", "search", "Search")}
+ <div class="tools">${tool("calc", "calculator", "Calculator")}${tool("hide", hidden ? "eye-off" : "eye", hidden ? "Show balances" : "Hide balances")}${tool("alerts", "bell", "Notifications", unread ? "unread" : "")}${tool("search", "search", "Search", "mobile")}</div>
+ </header>
+ <main id="main" tabindex="-1">${content}</main></div>
+ <nav class="bottom" aria-label="Mobile">${bottomMenu.map((n) => nav(n, true)).join("")}</nav>
+ ${btn("customer", icon("user-round-plus", 26), "fab", "Add customer")}`;
+}
+export function heading(db, page, cta = "") {
+  const name = menu.find((x) => x[0] === page)?.[1];
+  return `<div class="heading"><div><div class="name"><h1>${esc(page === "home" ? db.name : name)}</h1><span class="tag">${db.demo ? "Demo" : "Local"}</span></div>${page === "home" ? dateLine() : "<p>" + esc(db.name) + "</p>"}</div>${cta}</div>`;
+}
+export function quickLinks() {
+  return `<section class="quick">${title("Quick links", go("more", "All tools"))}<div class="links">${actions.map(([id, label, , col]) => btn(id, '<img src="assets/' + id + '.svg" alt="">' + icon("arrow-up-right", 17) + "<span>" + label + "</span>", "shortcut " + col)).join("")}</div></section>`;
+}
+export function graph(series, hide) {
+  if (hide)
+    return (
+      '<div class="plot empty">' + icon("eye-off") + "Balances hidden</div>"
+    );
+  const values = series.map((s) => s.amount),
+    low = Math.min(...values),
+    span = Math.max(...values) - low;
+  const points = values.map((n, i) => [
+    (600 * i) / (values.length - 1),
+    span ? 116 - (96 * (n - low)) / span : 70,
+  ]);
+  const d =
+    "M" +
+    points[0] +
+    points
+      .slice(1)
+      .map(([x, y], i) => {
+        let [a, b] = points[i],
+          mid = (a + x) / 2;
+        return "C" + [mid, b, mid, y, x, y];
+      })
+      .join("");
+  const last = points.at(-1)[1];
+  return `<div class="plot">
+ <div class="curve" id="curve" tabindex="0" role="slider" aria-label="Cash in hand by day" aria-valuemin="1" aria-valuemax="${series.length}" aria-valuenow="${series.length}">
+ <svg preserveAspectRatio="none" viewBox="0 0 600 146" aria-hidden="true"><defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#a18aff" stop-opacity=".43"/><stop offset="1" stop-color="#9976ef" stop-opacity="0"/></linearGradient></defs>
+ ${[20, 68, 116].map((y) => '<path d="M0 ' + y + 'h600" stroke="#ffffff20" stroke-dasharray="3 5"/>').join("")}<path d="${d}V146H0Z" fill="url(#shade)"/><path d="${d}" stroke="#b69aff" stroke-width="3" vector-effect="non-scaling-stroke" fill="none"/></svg>
+ <b style="top:${(last * 100) / 146}%"></b><output></output></div>
+ <div class="ticks">${Array.from({ length: 7 }, (_, i) => "<span>" + (i === 6 ? "Today" : shortDate(series[Math.round((i * (series.length - 1)) / 6)].time)) + "</span>").join("")}</div></div>`;
+}
+export function bindGraph(series, money) {
+  const el = document.getElementById("curve");
+  if (!el) return;
+  let index = series.length - 1;
+  const tip = el.querySelector("output");
+  function move(n) {
+    index = Math.max(0, Math.min(n, series.length - 1));
+    const item = series[index],
+      value = shortDate(item.time) + " · " + money(item.amount);
+    el.setAttribute("aria-valuenow", index + 1);
+    tip.innerHTML = value;
+    el.setAttribute("aria-valuetext", tip.textContent);
+    tip.style.left = (index / (series.length - 1)) * 100 + "%";
+    tip.style.transform =
+      "translateX(-" + (index / (series.length - 1)) * 100 + "%)";
+  }
+  move(index);
+  el.onpointermove = (e) =>
+    move(
+      Math.round(
+        ((e.clientX - el.getBoundingClientRect().left) / el.clientWidth) *
+          (series.length - 1),
+      ),
+    );
+  el.onkeydown = (e) => {
+    if (e.key === "ArrowRight" || e.key === "ArrowLeft") {
+      e.preventDefault();
+      move(index + (e.key === "ArrowRight" ? 1 : -1));
+    }
+  };
+}
