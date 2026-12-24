@@ -74,8 +74,9 @@ function ownerIcon(owner) {
 function switchTitle(owner) {
   return owner ? owner + " · Switch business" : "Switch business";
 }
-function businessTag(db) {
-  if (!db.name) return ["setup", "Set up business", "Set up business"];
+function businessTag(db, page) {
+  if (!db.name && page === "home")
+    return ["setup", "Set up business", "Set up business"];
   return db.id
     ? ["settings", "Account", "Account settings"]
     : ["welcome", "Local · Sign in", "Sign in"];
@@ -148,7 +149,7 @@ export function renderLayout(root, content, page, db, hidden, unread, canSave) {
   if (!intro.hidden) {
     intro.querySelector("h1").textContent = db.name || "Home";
     const tag = intro.querySelector(".tag");
-    const [action, label, hint] = businessTag(db);
+    const [action, label, hint] = businessTag(db, "home");
     tag.textContent = label;
     tag.dataset.action = action;
     tag.title = hint;
@@ -161,7 +162,7 @@ export function renderLayout(root, content, page, db, hidden, unread, canSave) {
 }
 export function heading(db, page, cta = "") {
   const name = menu.find((x) => x[0] === page)?.[1];
-  const [action, label, hint] = businessTag(db);
+  const [action, label, hint] = businessTag(db, page);
   const subtitle =
     page === "home" ? dateLine() : db.name ? "<p>" + esc(db.name) + "</p>" : "";
   return `<div class="heading"><div><div class="name"><h1>${esc(page === "home" && db.name ? db.name : name)}</h1>${btn(action, label, "tag", hint)}</div>${subtitle}</div>${cta}</div>`;

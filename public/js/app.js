@@ -399,8 +399,21 @@ function transaction(t) {
 const recent = (limit = 4) =>
   db.entries.slice(0, limit).map(transaction).join("") ||
   empty("Your first entry will appear here.");
-const trend = () =>
-  `<section class="card trend"><div class="section"><span>Cash in hand</span>${btn("period", "Last " + period + " days" + icon("chevron-down", 15), "period")}</div><div class="fig">${money(stats.cash)}<span class="${stats.net < 0 ? "bad" : "good"}">${icon(stats.net < 0 ? "trending-down" : "trending-up", 17)}${money(stats.net, true)} today</span></div>${!state.hidden && !db.entries.length ? '<div class="plot empty">' + icon("chart-no-axes-combined", 24) + "Your cash history will appear here.</div>" : graph(series, state.hidden)}</section>`;
+function trend() {
+  const change = state.hidden
+    ? ""
+    : stats.net === 0
+      ? '<span class="quiet">No change today</span>'
+      : `<span class="${stats.net < 0 ? "bad" : "good"}">${icon(stats.net < 0 ? "trending-down" : "trending-up", 17)}${money(stats.net, true)} today</span>`;
+  const chart =
+    !state.hidden && !db.entries.length
+      ? '<div class="plot empty">' +
+        icon("chart-no-axes-combined", 24) +
+        "Your cash history will appear here.</div>"
+      : graph(series, state.hidden);
+  return `<section class="card trend"><div class="section"><span>Cash in hand</span>${btn("period", "Last " + period + " days" + icon("chevron-down", 15), "period")}</div>
+    <div class="fig">${money(stats.cash)}${change}</div>${chart}</section>`;
+}
 function khata() {
   const sections = [
     ["customers", "To receive", stats.customers, stats.receivable, "green"],

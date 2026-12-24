@@ -129,14 +129,14 @@ function content(state, data) {
         listRow(
           i,
           "store",
-          s.name,
-          s.owner,
+          s.name || "Setup incomplete",
+          s.owner || "—",
           count(s.entries) + " transactions",
         ),
       )
       .join("");
   } else {
-    title = shop.name;
+    title = shop.name || "Setup incomplete";
     label = tabs[category];
     const profile = shop.profile;
     const currency = profile.currency || "PKR";
@@ -147,7 +147,7 @@ function content(state, data) {
     )
       ? `<img src="${esc(profile.logo)}" alt="Shop logo"/>`
       : "";
-    detail = `<div class="ow-about">${logo}<dl>${field("Owner", shop.owner)}${field("Business type", profile.type || "—")}${field("Phone", profile.phone || "—")}${field("Address", profile.address || "—")}${field("Business ID", shop.id)}${field("Revision", shop.revision)}</dl></div>
+    detail = `<div class="ow-about">${logo}<dl>${field("Owner", shop.owner || "—")}${field("Business type", profile.type || "—")}${field("Phone", profile.phone || "—")}${field("Address", profile.address || "—")}${field("Business ID", shop.id)}${field("Revision", shop.revision)}</dl></div>
     <div class="ow-metrics">${metric("Opening cash", money(shop.opening), "wallet")}${metric("Cash in hand", money(stats.cash), "banknote")}${metric("Transactions", count(stats.entries), "book-open")}${metric("Bills", count(stats.bills), "receipt-text")}</div>
     <nav aria-label="Business records">${Object.entries(tabs)
       .map(([key, name]) =>
