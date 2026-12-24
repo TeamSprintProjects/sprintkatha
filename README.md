@@ -1,6 +1,6 @@
 # Sprint Katha
 
-A responsive, browser-based khata frontend by Team Sprint. The Counter dashboard includes business switching, a calculator, balance privacy, notifications and search. The round person-plus button at the lower right opens **Add customer** on every page.
+A responsive, browser-based khata frontend by Team Sprint. The Counter dashboard includes business switching, a calculator, balance privacy, notifications and search. The round person-plus button at the lower right opens **Add customer** on every dashboard page.
 
 ## Run locally
 
@@ -11,6 +11,12 @@ python3 -m http.server 3000 --directory public
 ```
 
 Open http://localhost:3000/ in a modern browser. Run `npm test` with Node.js 20+ to check the ledger calculations.
+
+## Welcome screen
+
+Choose **Continue as guest** to open the dashboard. Google, phone and verification screens are visual previews only. They do not create sessions, contact identity providers or send codes. Direct dashboard links remain accessible. Use **Settings → Welcome screen** to return.
+
+**How it works**, **Terms & conditions** and **Privacy policy** describe this local preview. Review the copy and update it before introducing accounts or server storage.
 
 ## Try it
 

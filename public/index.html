@@ -12,7 +12,8 @@
       content="Sprint Katha by Team Sprint. Keep track of customers, cash, sales and stock in one place."
     />
     <title>Sprint Katha</title>
-    <link rel="icon" href="./assets/sprint.svg" />
+    <!-- Embed the tab icon so hash navigation does not re-request the logo. -->
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjI5NSAxODUgMTAwMCAxMjAwIj4KPGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJhenVyZSIgeDE9Ii43IiB5MT0iMCIgeDI9Ii4yNiIgeTI9IjEiPjxzdG9wIHN0b3AtY29sb3I9IiMwMDllZmYiLz48c3RvcCBvZmZzZXQ9Ii42NCIgc3RvcC1jb2xvcj0iIzAwNzZmZiIvPjxzdG9wIG9mZnNldD0iMSIgc3RvcC1jb2xvcj0iIzE1NDdmZiIvPjwvbGluZWFyR3JhZGllbnQ+PGxpbmVhckdyYWRpZW50IGlkPSJpcmlzIiB4MT0iLjY1IiB5MT0iMCIgeDI9Ii4zNSIgeTI9IjEiPjxzdG9wIHN0b3AtY29sb3I9IiMyNTNmZjkiLz48c3RvcCBvZmZzZXQ9IjEiIHN0b3AtY29sb3I9IiM4MzM1ZmEiLz48L2xpbmVhckdyYWRpZW50PjwvZGVmcz4KPHBhdGggZmlsbD0idXJsKCNhenVyZSkiIGQ9Ik0xMjI5IDIwMCBRMTI1MSAxOTYgMTI0MyAyMjQgQzExOTcgMzkwIDEwNjEgNTAxIDkxNCA1MzEgTDU5NyA1OTYgQzUyMiA2MTAgNTY5IDY3NCA2NjcgNzA3IEw4ODIgNzgyIEMxMDI4IDgzMCA5ODIgOTYxIDkwOSA5NDMgUTY1OCA4ODggNTAyIDgwOSBDMjE5IDY2MCAzODEgMzY5IDYyMyAzMjNaIi8+PGNpcmNsZSBmaWxsPSJ1cmwoI2F6dXJlKSIgY3g9IjM4NiIgY3k9Ijg1MCIgcj0iNzMiLz4KPHBhdGggZmlsbD0idXJsKCNpcmlzKSIgZD0iTTcwMSA2NjEgQzg0OSA2NDEgMTAzNiA2MzAgMTE0MyA2OTUgQzEzOTQgODQ0IDEyNjEgMTIwNCA5ODYgMTI1NSBMMzcxIDEzNzIgUTM0NyAxMzc2IDM1MSAxMzQ5IEMzNjcgMTE5NyA0ODMgMTA3MyA2MjggMTA0NSBMOTY0IDk3OCBDMTA5NiA5NTkgMTA4NiA4NjEgOTY2IDc5MSBaIi8+PC9zdmc+" />
     <link
       rel="preload"
       href="./assets/dm-sans.woff2"
@@ -28,14 +29,16 @@
       crossorigin
     />
     <link rel="stylesheet" href="./style.css" />
-    <script type="module" src="./js/app.js"></script>
+    <link rel="stylesheet" href="./welcome.css" />
+    <script type="module" src="./js/welcome.js"></script>
   </head>
   <body>
     <noscript
       >Sprint Katha needs JavaScript to display your local business
       records.</noscript
     >
-    <div id="root"></div>
+    <div id="welcome" hidden></div>
+    <div id="root" hidden></div>
     <dialog aria-labelledby="modalTitle" id="modal"></dialog>
     <div role="status" id="toast"></div>
   </body>

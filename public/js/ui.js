@@ -1,5 +1,6 @@
+import { paths } from "./icons.js";
 export const icon = (n, size = 20) =>
-  `<svg aria-hidden="true" class="icon" width="${size}" height="${size}" viewBox="0 0 24 24"><use href="assets/icons.svg#${n}"></use></svg>`;
+  `<svg aria-hidden="true" class="icon" width="${size}" height="${size}" viewBox="0 0 24 24">${paths[n]}</svg>`;
 export const esc = (value) =>
   String(value).replace(/[<>&"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 export const btn = (action, content, cls = "", hint = "") =>
@@ -65,18 +66,10 @@ export const bottomMenu = [
   ["inventory", "Stock", "package"],
   ["more", "More", "menu"],
 ];
-export function layout(content, page, db, hidden, unread) {
+function shell(db) {
   const brand = '<img src="assets/sprint.svg" width="30" height="36" alt="">';
-  const nav = ([id, label, symbol], bottom = false) => {
-    const current = bottom
-      ? page === "customers" || page === "suppliers"
-        ? "khata"
-        : !bottomMenu.some((x) => x[0] === page)
-          ? "more"
-          : page
-      : page;
-    return `<button type="button" data-action="${id}" ${current === id ? 'aria-current="page"' : ""}>${icon(symbol, 21)}<span>${label}</span></button>`;
-  };
+  const nav = ([id, label, symbol]) =>
+    btn(id, icon(symbol, 21) + "<span>" + label + "</span>");
   return `<button data-action="skip" class="skip">Skip to content</button>
  <aside>${btn("home", brand, "mark", "Sprint Katha home")}<nav aria-label="Main">${menu
    .slice(0, 8)
@@ -87,17 +80,67 @@ export function layout(content, page, db, hidden, unread) {
  ${btn("home", brand + "Sprint Katha", "brand")}
  ${btn("switch", '<span class="store">' + icon("store", 18) + "</span><span>Switch business</span>" + icon("chevron-down", 15), "switch", "Switch business")}
  ${btn("search", icon("search", 18) + "<span>Search anything…</span><kbd>Ctrl K</kbd>", "search", "Search")}
- <div class="tools">${tool("calc", "calculator", "Calculator")}${tool("hide", hidden ? "eye-off" : "eye", hidden ? "Show balances" : "Hide balances")}${tool("alerts", "bell", "Notifications", unread ? "unread" : "")}${tool("search", "search", "Search", "mobile")}</div>
+ <div class="tools">${tool("calc", "calculator", "Calculator")}${tool("hide", "eye", "Hide balances")}${tool("alerts", "bell", "Notifications")}${tool("search", "search", "Search", "mobile")}</div>
  </header>
- <main id="main" tabindex="-1">${content}</main></div>
- <nav class="bottom" aria-label="Mobile">${bottomMenu.map((n) => nav(n, true)).join("")}</nav>
+ <main id="main" tabindex="-1"><p class="warning" hidden>Storage unavailable. Changes will be lost when this tab closes.</p>
+  <div id="home-intro" hidden>${heading(db, "home")}${quickLinks()}</div>
+  <div id="page-content"></div></main></div>
+ <nav class="bottom" aria-label="Mobile">${bottomMenu.map((n) => nav(n)).join("")}</nav>
  ${btn("customer", icon("user-round-plus", 26), "fab", "Add customer")}`;
+}
+
+// The chrome and illustrated shortcuts stay mounted between dashboard updates.
+// Only replace the page body when its displayed content has actually changed.
+let previousContent;
+export function renderLayout(root, content, page, db, hidden, unread, canSave) {
+  if (!root.firstElementChild) root.innerHTML = shell(db);
+  const mobilePage = ["customers", "suppliers"].includes(page)
+    ? "khata"
+    : bottomMenu.some(([id]) => id === page)
+      ? page
+      : "more";
+  for (const button of root.querySelectorAll(
+    "aside nav button, aside footer [data-action=settings], .bottom button",
+  )) {
+    const active =
+      button.dataset.action === (button.closest(".bottom") ? mobilePage : page);
+    if (active) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  }
+  const profile = root.querySelector(".profile");
+  const ownerTitle = db.owner + " · Switch business";
+  if (profile.title !== ownerTitle) {
+    profile.title = ownerTitle;
+    profile.setAttribute("aria-label", ownerTitle);
+    profile.innerHTML = face(db.owner, 0);
+  }
+  const privacy = root.querySelector("header [data-action=hide]");
+  const label = hidden ? "Show balances" : "Hide balances";
+  if (privacy.title !== label) {
+    privacy.innerHTML = icon(hidden ? "eye-off" : "eye");
+    privacy.title = label;
+    privacy.setAttribute("aria-label", label);
+  }
+  root
+    .querySelector("header [data-action=alerts]")
+    .classList.toggle("unread", unread);
+  root.querySelector("main .warning").hidden = canSave;
+  const intro = root.querySelector("#home-intro");
+  intro.hidden = page !== "home";
+  if (!intro.hidden) {
+    intro.querySelector("h1").textContent = db.name;
+    intro.querySelector(".tag").textContent = db.demo ? "Demo" : "Local";
+  }
+  if (content !== previousContent) {
+    root.querySelector("#page-content").innerHTML = content;
+    previousContent = content;
+  }
 }
 export function heading(db, page, cta = "") {
   const name = menu.find((x) => x[0] === page)?.[1];
   return `<div class="heading"><div><div class="name"><h1>${esc(page === "home" ? db.name : name)}</h1><span class="tag">${db.demo ? "Demo" : "Local"}</span></div>${page === "home" ? dateLine() : "<p>" + esc(db.name) + "</p>"}</div>${cta}</div>`;
 }
-export function quickLinks() {
+function quickLinks() {
   return `<section class="quick">${title("Quick links", go("more", "All tools"))}<div class="links">${actions.map(([id, label, , col]) => btn(id, '<img src="assets/' + id + '.svg" alt="">' + icon("arrow-up-right", 17) + "<span>" + label + "</span>", "shortcut " + col)).join("")}</div></section>`;
 }
 export function graph(series, hide) {

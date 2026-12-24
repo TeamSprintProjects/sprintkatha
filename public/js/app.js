@@ -22,11 +22,10 @@ import {
   graph,
   heading,
   icon,
-  layout,
+  renderLayout,
   match,
   menu,
   pair,
-  quickLinks,
   row,
   shortDate,
   tile,
@@ -213,8 +212,6 @@ function khata() {
 }
 function dashboard() {
   return (
-    heading(db, page) +
-    quickLinks() +
     '<div class="grid">' +
     trend() +
     '<section class="card summary">' +
@@ -451,14 +448,14 @@ function otherPage() {
         (db.demo
           ? "This business contains sample records. Create a separate business to start with empty books. "
           : "") +
-        "Records are kept only in this browser on this site. Clearing site data removes them. There is no login, sync or cloud backup.</p>" +
+        "Records are kept only in this browser on this site. Clearing site data removes them. Guest access has no account protection, sync or cloud backup.</p>" +
         btn(
           "export",
           icon("download", 17) + "Download records (JSON)",
           "secondary",
         ),
     ) +
-    "</div>"
+    '</div><div class="settings-links"><a href="#login">Welcome screen</a><a href="#about">How it works</a><a href="#terms">Terms &amp; conditions</a><a href="#privacy">Privacy policy</a></div>'
   );
 }
 function clock() {
@@ -474,6 +471,7 @@ function clock() {
 }
 let renderedDay;
 function render() {
+  if (root.hidden) return;
   current();
   renderedDay = dayKey(Date.now());
   page = menu.find(([id]) => location.hash === "#" + id)?.[0] || "home";
@@ -484,15 +482,14 @@ function render() {
         ? listPage()
         : otherPage();
   const alert = stats.low.length + stats.overdue.length;
-  root.innerHTML = layout(
-    (canSave
-      ? ""
-      : '<p class="warning">Storage unavailable. Changes will be lost when this tab closes.</p>') +
-      content,
+  renderLayout(
+    root,
+    content,
     page,
     db,
     state.hidden,
     alert > 0 && db.seen !== alert,
+    canSave,
   );
   document.title =
     (page === "home" ? db.name : menu.find(([id]) => id === page)[1]) +
@@ -1061,7 +1058,7 @@ document.addEventListener("click", (e) => {
   }
 });
 document.addEventListener("keydown", (e) => {
-  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+  if (!root.hidden && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     search();
   }
