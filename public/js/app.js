@@ -36,13 +36,7 @@ import {
 import { productTitle, searchable, lowStock, moveQuantity } from "./units.js";
 import { billPrice, lineTotal } from "./pricing.js";
 import { billFilters, billRow, matchesBill, receipt } from "./bills.js";
-import {
-  directory,
-  toolPage,
-  toolPreview,
-  moreMenu,
-  findTool,
-} from "./extras.js";
+import { directory, toolPreview, moreMenu, findTool } from "./extras.js";
 import { stockIndex } from "./extract.js";
 import { tools, scanButton } from "./scan-tools.js";
 import { DAY, dayKey, history, summary, toPaisa } from "./ledger.js";
@@ -80,6 +74,16 @@ import {
   title,
   tool,
 } from "./ui.js";
+import {
+  library,
+  selectedTool,
+  toolDetail,
+  bindKit,
+  kitMatches,
+  metricTiles,
+  relatedTools,
+  appearanceSettings,
+} from "./toolkit.js";
 import { calculator } from "./calculator.js";
 
 const $ = (s) => document.querySelector(s);
@@ -590,6 +594,20 @@ function recentBills() {
     }
   </section>`;
 }
+const overview = () => [
+  ["Cash in hand", money(stats.cash)],
+  ["To receive", money(stats.receivable)],
+  ["To pay", money(stats.payable)],
+  ["Customers", stats.customers.length],
+  ["Suppliers", stats.suppliers.length],
+];
+const upcomingRow = (r) =>
+  row(
+    "repeat:" + r.number,
+    r.t.name,
+    tr(r.status) + " · " + r.due,
+    money(Math.abs(r.t.cash || r.t.funds)),
+  );
 function dashboard() {
   const panels = [
     ["trend", trend],
@@ -619,6 +637,34 @@ function dashboard() {
             .map((x) => partyRow(x, true))
             .join("") || empty("No overdue customers", "circle-check"),
           go("reminders", "View all"),
+        ),
+    ],
+    [
+      "overview",
+      () =>
+        card(
+          "Business overview",
+          metricTiles(overview()),
+          tool("reports", "arrow-up-right", "View reports"),
+        ),
+    ],
+    [
+      "upcoming",
+      () =>
+        card(
+          "Upcoming payments",
+          upcoming(db).slice(0, 3).map(upcomingRow).join("") ||
+            empty("You’re all caught up", "circle-check"),
+          tool("recurring", "arrow-up-right", "Recurring payments"),
+        ),
+    ],
+    [
+      "low",
+      () =>
+        card(
+          "Stock alerts",
+          lowRows(3) || empty("No low-stock items"),
+          go("inventory", "View all"),
         ),
     ],
   ];
@@ -829,7 +875,7 @@ function listPage() {
     .map((t) => btn("filter:" + t, tr(t), t === filter ? "selected" : ""))
     .join("");
   return (
-    heading(db, page, control) +
+    heading(db, page, '<div class="page-actions">' + control + "</div>") +
     counts(metrics) +
     card(
       label,
@@ -844,9 +890,20 @@ function listPage() {
     )
   );
 }
-function otherPage() {
+function otherPage(view) {
   if (page === "installments") return plans(db, money);
-  if (page === "tools") return toolPage(db);
+  if (page === "tools")
+    return view
+      ? toolDetail(view, {
+          code: currencyCode(),
+          hidden: state.hidden,
+          metrics: overview(),
+          alerts: [
+            ["Overdue", stats.overdue.length],
+            ["Low stock", stats.low.length],
+          ],
+        })
+      : library(directory);
   if (page === "staff")
     return (
       heading(db, page, primary("staff-add", "Add staff")) +
@@ -871,9 +928,11 @@ function otherPage() {
   if (page === "reports")
     return (
       heading(db, page, btn("report", "Cash report", "secondary")) +
+      '<div class="page-actions report-actions">' +
       go("analysis", "Sales, gross profit, tax & aging") +
       go("inventory-report", "Stock report") +
       go("wallet", "Banks & wallets") +
+      "</div>" +
       counts([
         ["Net cash today", money(stats.net, true)],
         ["To receive", money(stats.receivable), "good"],
@@ -900,6 +959,7 @@ function otherPage() {
     heading(db, page) +
     '<div class="grid">' +
     displaySettings() +
+    appearanceSettings() +
     card("Workspace", workspaceLinks()) +
     card(
       "Business",
@@ -1020,15 +1080,18 @@ function clock() {
 let renderedDay;
 function render() {
   if (root.hidden) return;
-  page = menu.find(([id]) => location.hash === "#" + id)?.[0] || "home";
+  const view = selectedTool(location.hash);
+  page = location.hash.startsWith("#tools/")
+    ? "tools"
+    : menu.find(([id]) => location.hash === "#" + id)?.[0] || "home";
   current();
   renderedDay = dayKey(Date.now());
   const content =
     page === "home"
       ? dashboard()
       : ["customers", "suppliers", "cash", "bills", "inventory"].includes(page)
-        ? listPage()
-        : otherPage();
+        ? listPage() + relatedTools(page)
+        : otherPage(view) + relatedTools(page);
   const alert = stats.low.length + stats.overdue.length;
   renderLayout(
     root,
@@ -1040,13 +1103,15 @@ function render() {
     !state.temporary,
   );
   if (page === "home") renderHome($("#home-intro"));
+  if (page === "tools") bindKit(directory, view, state.hidden);
   void queue.prepareDrafts(state.user, db, showSyncStatus);
   showSyncStatus();
   document.body.classList.toggle("hide-amounts", !!state.hidden);
   document.title =
     (page === "home"
       ? db.name || tr("Home")
-      : tr(menu.find(([id]) => id === page)[1])) + " · Sprint Katha";
+      : tr(view?.area.name || menu.find(([id]) => id === page)[1])) +
+    " · Sprint Katha";
   clock();
   bindGraph(series, money);
   if ($("#listSearch"))
@@ -1794,14 +1859,16 @@ function search() {
               .filter((t) => t.bill && matchesBill(t, q, "All", isReversed(t)))
               .map(renderBill)
           : []),
+        kitMatches(q),
         ...links,
       ].join("") || empty("No matches");
   }
   $("#query").oninput = draw;
   draw();
 }
-const lowRows = () =>
+const lowRows = (limit) =>
   stats.low
+    .slice(0, limit)
     .map((x) =>
       row(
         "product:" + db.stock.indexOf(x),
@@ -2577,7 +2644,11 @@ async function route(action) {
           )
           .join(""),
       );
+    case "kit":
+      modal.close();
+      return navigate("tools/" + b);
     case "find-tool":
+      if ($("#kit-search")) return $("#kit-search").focus();
       return findTool(show);
     case "preview":
       return toolPreview(b, show);
@@ -2662,14 +2733,7 @@ async function route(action) {
         stats.overdue.map((p) => partyRow(p, true)).join("") +
           upcoming(db)
             .filter((r) => r.due <= dayKey(Date.now() + 3 * DAY))
-            .map((r) =>
-              row(
-                "repeat:" + r.number,
-                r.t.name,
-                tr(r.status) + " · " + r.due,
-                money(Math.abs(r.t.cash || r.t.funds)),
-              ),
-            )
+            .map(upcomingRow)
             .join("") +
           (a === "alerts" ? lowRows() : "") ||
           empty("You’re all caught up", "circle-check"),

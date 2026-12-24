@@ -1,5 +1,6 @@
 import { links as workspaceLinks } from "./workspace.js";
 import { actions, btn, icon, menu, row, tile, title } from "./ui.js";
+import { kitLinks } from "./toolkit.js";
 import { directory } from "./extras.js";
 import { language, languages, tr } from "./language.js";
 import { preference } from "./session.js";
@@ -11,6 +12,9 @@ const sections = [
   ["bills", "Recent bills", "receipt-text"],
   ["entries", "Recent transactions", "wallet"],
   ["overdue", "Overdue", "calendar-clock"],
+  ["overview", "Business overview", "chart-no-axes-combined"],
+  ["upcoming", "Upcoming payments", "calendar-clock"],
+  ["low", "Stock alerts", "package"],
 ];
 const colors = ["blue", "green", "orange", "violet", "red"];
 const shortcuts = [
@@ -34,6 +38,12 @@ const shortcuts = [
       colors[i % colors.length],
       id === "installments" ? "installments.svg" : null,
     ]),
+  ...kitLinks.map(([id, label, symbol], i) => [
+    id,
+    label,
+    symbol,
+    colors[i % colors.length],
+  ]),
   ...workspaceLinks.map(([id, label, symbol], i) => [
     id,
     label,
@@ -48,6 +58,7 @@ const shortcuts = [
     key + (key === "shop" ? ".webp" : ".svg"),
   ]),
 ];
+const isPreview = (id) => id.startsWith("preview:") || id.startsWith("kit:");
 const defaults = { links: actions.map(([id]) => id), sections: [] };
 const known = (items, ids) =>
   items.map(([id]) => id).filter((id) => ids.includes(id));
@@ -124,12 +135,12 @@ export function renderHome(container) {
           (image
             ? '<img src="assets/' + image + '" alt="">'
             : '<span class="link-art">' + icon(symbol, 30) + "</span>") +
-            icon("arrow-up-right", 17) +
+            icon(isPreview(id) ? "eye" : "arrow-up-right", 17) +
             "<span>" +
             tr(label) +
-            (id.startsWith("preview:") ? " · " + tr("Design preview") : "") +
             "</span>",
-          "shortcut " + color,
+          "shortcut " + color + (isPreview(id) ? " preview-link" : ""),
+          isPreview(id) ? tr(label) + " · " + tr("Design preview") : "",
         ),
       )
       .join("") +
@@ -148,31 +159,54 @@ export function customize(show, done) {
     options
       .map(
         ([id, label, symbol]) =>
-          `<label class="home-choice"><input type="checkbox" name="${key}" value="${id}" ${home[key].includes(id) ? "checked" : ""}>${icon(symbol, 18)}<span>${tr(label)}</span>${icon("check", 16)}</label>`,
+          `<label class="home-choice"><input type="checkbox" name="${key}" value="${id}" ${home[key].includes(id) ? "checked" : ""}>${icon(symbol, 18)}<span>${tr(label)}${isPreview(id) ? "<small>" + tr("Design preview") + "</small>" : ""}</span>${icon("check", 16)}</label>`,
       )
       .join("");
   show(
     tr("Customize home"),
     `<form id="customize-home">
     <div class="home-tabs">${["Quick links", "Home sections"].map((label, i) => `<button type="button" aria-pressed="${!i}">${tr(label)}</button>`).join("")}</div>
-    <div class="home-options">${choices("links", shortcuts)}</div>
+    <input type="search" aria-label="${tr("Search quick links")}" placeholder="${tr("Search quick links")}" id="home-search">
+    <div class="home-options">${choices("links", shortcuts)}<p hidden role="status">${tr("No matching tools")}</p></div>
     <div class="home-options" hidden>${choices("sections", sections)}</div>
     <div class="home-save"><button type="reset" class="secondary">${tr("Reset")}</button><button type="submit" class="primary">${tr("Save changes")}</button></div></form>`,
   );
   const form = document.getElementById("customize-home");
   const tabs = form.querySelectorAll(".home-tabs button");
   const panels = form.querySelectorAll(".home-options");
+  const search = form.querySelector("#home-search");
+  const links = panels[0].querySelectorAll(".home-choice");
+  search.oninput = () => {
+    const query = search.value.trim().toLowerCase();
+    let found = 0;
+    links.forEach((link, i) => {
+      const name = shortcuts[i][1];
+      link.hidden = ![name, tr(name)].some((v) =>
+        v.toLowerCase().includes(query),
+      );
+      if (!link.hidden) found++;
+    });
+    panels[0].querySelector("[role=status]").hidden = !!found;
+    panels[0].scrollTop = 0;
+  };
+  search.onkeydown = (e) => {
+    if (e.key === "Enter") e.preventDefault();
+  };
   tabs.forEach(
     (button, i) =>
-      (button.onclick = () =>
+      (button.onclick = () => {
+        search.hidden = i !== 0;
         tabs.forEach((tab, j) => {
           tab.setAttribute("aria-pressed", i === j);
           panels[j].hidden = i !== j;
-        })),
+        });
+      }),
   );
   form.onreset = (e) => {
     e.preventDefault();
-    for (const input of form.querySelectorAll("input"))
+    search.value = "";
+    search.oninput();
+    for (const input of form.querySelectorAll("input[type=checkbox]"))
       input.checked = defaults[input.name].includes(input.value);
   };
   form.onsubmit = (e) => {

@@ -1,5 +1,7 @@
+import { toolLabels } from "./tool-labels.js";
 // English interface copy → Urdu, Pakistani Pashto.
 export const labels = {
+  ...toolLabels,
   "Home": ["ہوم", "کور"],
   "Customers": ["گاہک", "پېرودونکي"],
   "Suppliers": ["سپلائرز", "سپلایران"],

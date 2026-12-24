@@ -220,6 +220,7 @@ async function display() {
   closeOwner?.();
   closeOwner = undefined;
   const dashboard =
+    id.startsWith("tools/") ||
     menu.some(([name]) => name === id) ||
     id === "email" ||
     /^approve\/[a-f0-9]{64}$/.test(id);

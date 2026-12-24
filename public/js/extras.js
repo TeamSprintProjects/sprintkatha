@@ -1,10 +1,10 @@
+import { kitMatches } from "./toolkit.js";
 import { links as workspaceLinks } from "./workspace.js";
 import { tr } from "./language.js";
 import {
   actions,
   btn,
   empty,
-  heading,
   icon,
   match,
   mainMenu,
@@ -85,25 +85,6 @@ export const directory = [
 
 const artwork = (key) =>
   `<img alt="" width="132" height="112" src="assets/${key}.${key === "shop" ? "webp" : "svg"}">`;
-const previewLabel = () =>
-  `<span class="tag preview-label">${tr("Design preview")}</span>`;
-
-export function toolPage(db) {
-  return (
-    heading(db, "tools", previewLabel()) +
-    `<section class="tool-grid" aria-label="${tr("Business tools")}">${directory
-      .map(([key, name, , description, color]) =>
-        btn(
-          "preview:" + key,
-          `<span class="tool-art">${artwork(key)}</span>
-      <span class="tool-copy"><strong>${tr(name)}</strong>${icon("arrow-up-right", 17)}<span>${tr(description)}</span></span>`,
-          "tool-card " + color,
-        ),
-      )
-      .join("")}</section>`
-  );
-}
-
 export function toolPreview(key, show) {
   const item = directory.find(([id]) => id === key);
   if (!item) return;
@@ -115,7 +96,11 @@ export function toolPreview(key, show) {
     <h3>${tr(prompt)}</h3>
     <ul>${options.map((label) => `<li>${tr(label)}</li>`).join("")}</ul>
     <p>${tr(description)} ${tr("This tool is a design preview.")}</p></div>` +
-      btn("close", "Done", "primary"),
+      (key === "shop"
+        ? btn("kit:storefront", "Product catalog", "primary")
+        : key === "helper"
+          ? btn("kit:assistant", "AI assistant", "primary")
+          : btn("close", "Done", "primary")),
   );
 }
 
@@ -132,21 +117,22 @@ export function findTool(show) {
   const results = document.getElementById("tool-matches");
   const draw = () => {
     results.innerHTML =
-      directory
-        .filter(
-          ([, name]) =>
-            match(name, input.value) || match(tr(name), input.value),
-        )
-        .map(([id, name, symbol, , color]) =>
-          row(
-            "preview:" + id,
-            tr(name),
-            "",
-            icon("chevron-right", 16),
-            tile(symbol, color),
-          ),
-        )
-        .join("") || empty("No matching tools");
+      kitMatches(input.value) +
+        directory
+          .filter(
+            ([, name]) =>
+              match(name, input.value) || match(tr(name), input.value),
+          )
+          .map(([id, name, symbol, , color]) =>
+            row(
+              "preview:" + id,
+              tr(name),
+              "",
+              icon("chevron-right", 16),
+              tile(symbol, color),
+            ),
+          )
+          .join("") || empty("No matching tools");
   };
   input.oninput = draw;
   draw();
@@ -156,7 +142,15 @@ export function moreMenu() {
   const links = (items) =>
     `<div class="more-grid">${items.map(([id, label, symbol]) => btn(id, icon(symbol, 19) + `<span>${tr(label)}</span>`)).join("")}</div>`;
   return (
-    '<div class="more-menu"><h3>' +
+    '<div class="more-menu">' +
+    btn(
+      "tools",
+      icon("layout-grid", 19) +
+        tr("Browse all tools") +
+        icon("arrow-right", 17),
+      "kit-all",
+    ) +
+    "<h3>" +
     tr("Quick links") +
     "</h3>" +
     links([["scan", "Sprint Camera", "scan"], ...actions]) +
