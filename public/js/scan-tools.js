@@ -1,6 +1,6 @@
 import { esc, btn, icon, pair, go } from "./ui.js";
 import { camera } from "./camera.js";
-import { contactsFromText } from "./extract.js";
+import { contactsFromText, stockIndex } from "./extract.js";
 import { preference, request } from "./session.js";
 import { startGoogle, qr } from "./access.js";
 const $ = (s) => document.querySelector(s);
@@ -241,11 +241,7 @@ export function tools({
       .forEach((b) => (b.onclick = () => b.closest("fieldset").remove()));
   }
   function product(data) {
-    const id = db.stock.findIndex(
-      (p) =>
-        (data.barcode && p.barcode === data.barcode) ||
-        (data.name && p.name.toLowerCase() === data.name.toLowerCase()),
-    );
+    const id = stockIndex(db.stock, data);
     if (id !== -1 && hidden)
       return error("Show balances to restock an existing product.");
     stockForm(id === -1 ? undefined : id);
@@ -253,7 +249,7 @@ export function tools({
       name: data.name,
       qty: data.qty,
       amount: id < 0 ? data.amount : "",
-      barcode: data.barcode,
+      barcode: db.stock[id]?.barcode || data.barcode,
     });
   }
   function receipt(data) {
@@ -292,6 +288,20 @@ export function tools({
       }[target] || target;
     camera({
       mode,
+      target,
+      validate: (data) => {
+        if (target === "bill" && stockIndex(db.stock, data) < 0)
+          return "Unknown product. Scan another item or add this barcode in Inventory.";
+        if (
+          data.kind === "cnic" &&
+          !data.name &&
+          !data.phone &&
+          !data.email &&
+          !data.address &&
+          preference("cnic") !== "on"
+        )
+          return "CNIC numbers are excluded in Special settings. Include the name in the scan.";
+      },
       accept: (data, selected) => {
         if (data.kind === "pair") return approve(data.id);
         if (["in", "out", "party"].includes(target)) {
@@ -312,7 +322,8 @@ export function tools({
           return contact(data, target === "supplier", true);
         }
         if (data.kind === "receipt") {
-          if (target === "stock" && data.items.length) return lines(data);
+          if ((target === "stock" || selected === "stock") && data.items.length)
+            return lines(data);
           return receipt(data);
         }
         if (selected === "stock" || data.kind === "stock") return product(data);

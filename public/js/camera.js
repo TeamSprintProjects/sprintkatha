@@ -1,45 +1,32 @@
 import { title, icon } from "./ui.js";
 import { preference } from "./session.js";
-import { extract } from "./extract.js";
+import { extract, acceptsScan } from "./extract.js";
 import { pairingId } from "./access.js";
+import {
+  codeReader,
+  textReader,
+  frame,
+  photoFrame,
+  sample,
+  quality,
+} from "./vision.js";
 
-const assets = new Map();
-function script(file) {
-  if (!assets.has(file))
-    assets.set(
-      file,
-      new Promise((resolve, reject) => {
-        const tag = document.createElement("script");
-        tag.src = "/vendor/" + file + ".js";
-        tag.onload = resolve;
-        tag.onerror = () => {
-          assets.delete(file);
-          reject(Error("Scanner files unavailable. Check your connection."));
-        };
-        document.head.append(tag);
-      }),
-    );
-  return assets.get(file);
-}
-let reader;
-async function barcode(canvas) {
-  await script("zxing");
-  reader ??= ZXingWASM.prepareZXingModule({
-    overrides: { locateFile: () => "/vendor/zxing_reader.wasm" },
-    fireImmediately: true,
-  });
-  await reader;
-  const image = canvas
-    .getContext("2d")
-    .getImageData(0, 0, canvas.width, canvas.height);
-  return (
-    await ZXingWASM.readBarcodes(image, {
-      maxNumberOfSymbols: 1,
-      tryHarder: true,
-    })
-  )[0];
-}
-export function camera({ mode = "auto", accept }) {
+const modes = {
+  auto: "Automatic",
+  contact: "Contact or CNIC",
+  stock: "Product or barcode",
+  receipt: "Bill or receipt",
+  pair: "Sign-in QR only",
+};
+const tips = {
+  auto: "Frame a code, card or receipt. Hold steady.",
+  contact: "Keep the name and number in view. Hold steady.",
+  stock: "Center the barcode, product label or invoice.",
+  receipt: "Show the whole bill, including the total.",
+  pair: "Point at the sign-in QR on your other device.",
+};
+
+export function camera({ mode = "auto", target, accept, validate }) {
   const panel = document.createElement("dialog");
   panel.className = "camera-panel";
   panel.setAttribute("aria-label", "Sprint Camera");
@@ -50,268 +37,433 @@ export function camera({ mode = "auto", accept }) {
         icon("x") +
         "</button>",
     ) +
-    `<div class="inner"><div class="viewfinder"><video autoplay muted playsinline></video><div></div></div>
-    <p class="scan-status" role="status">Allow camera access, or choose an image.</p>
+    `<div class="inner">
+    <div class="viewfinder"><video muted autoplay playsinline></video><div class="scan-guide"></div></div>
+    <div class="lens" hidden>
+      <button type="button" id="zoom" aria-label="Change zoom">1×</button>
+      <button type="button" id="torch" aria-pressed="false" hidden>Light</button>
+      <button type="button" id="flip" hidden>Switch camera</button>
+    </div>
+    <p class="scan-status" role="status">Allow camera access, or choose a photo.</p>
     <div class="inline"><button type="button" id="capture" class="primary" disabled>${icon("scan")} Capture</button>
     <button id="upload" type="button" class="secondary">Choose photo</button></div>
     <input id="photo" type="file" accept="image/*" hidden>
-    <label>Read as<select id="mode">${Object.entries({
-      auto: "Automatic",
-      contact: "Contact or CNIC",
-      stock: "Product or barcode",
-      receipt: "Bill or receipt",
-      pair: "Sign-in QR only",
-    })
+    <input id="take" type="file" accept="image/*" capture="environment" hidden>
+    <button type="button" class="link" id="retry" hidden>Retry live camera</button>
+    <label>Read as<select id="mode">${Object.entries(modes)
       .map(
         ([key, label]) => '<option value="' + key + '">' + label + "</option>",
       )
       .join("")}</select></label>
-    <details><summary>Paste text or a code</summary><textarea rows="4" maxlength="30000" aria-label="Scanned text"></textarea>
+    <details><summary>Paste text or a code</summary>
+    <div class="still" hidden><div></div><button type="button" id="rotate" class="secondary">Rotate &amp; retry</button></div>
+    <textarea rows="4" maxlength="30000" autocomplete="off" spellcheck="false" aria-label="Scanned text"></textarea>
     <button id="paste" class="secondary" type="button">Read details</button></details>
     <p class="quiet">Images stay on this device. Review details before saving. Keep bank cards out of view.</p></div>`;
   document.body.append(panel);
-  const $ = (s) => panel.querySelector(s),
-    video = $("video"),
+  const $ = (s) => panel.querySelector(s);
+  const video = $("video"),
+    view = $(".viewfinder"),
     status = $(".scan-status"),
-    capture = $("#capture");
-  $("#mode").value = mode;
-  if (mode === "pair") $("#mode").closest("label").hidden = true;
-  let stream,
-    timer,
-    worker,
-    reading = false,
-    autoAt = Infinity,
-    closed = false,
+    capture = $("#capture"),
+    selector = $("#mode"),
+    details = $("details"),
+    paste = $("textarea"),
+    torch = $("#torch"),
+    flip = $("#flip");
+  selector.value = mode;
+  // A specific form only accepts details that belong to that form.
+  selector.closest("label").hidden = mode !== "auto";
+  const autoText = preference("autoText") !== "off";
+  const language = preference("ocr") === "dual" ? "eng+urd" : "eng";
+  let closed = false,
+    stream,
+    devices = [],
+    lensId = 0,
+    zoom = 1;
+  let reading = 0,
+    busy = false,
     picking = false,
-    queued = false;
-  const stop = () => {
-    if (closed) return;
-    closed = true;
+    timer,
+    codes = codeReader(),
+    ocr;
+  let previous,
+    stableSince = 0,
+    nextText = 0;
+  const say = (message) => {
+    if (!closed && status.textContent !== message) status.textContent = message;
+  };
+  const live = () => stream && video.readyState >= 2 && video.videoWidth > 0;
+  const current = (id) => !closed && reading === id;
+  function resetFrame() {
+    previous = null;
+    stableSince = 0;
+    nextText = performance.now() + 1300;
+  }
+  function controls(lock) {
+    busy = lock;
+    capture.disabled = lock || (!live() && $("#retry").hidden);
+    $("#upload").disabled = lock;
+    $("#rotate").disabled = lock;
+    $("#paste").disabled = lock;
+    $("#retry").disabled = lock;
+    for (const button of $(".lens").children) button.disabled = lock;
+  }
+  function interrupt() {
+    reading++;
     clearTimeout(timer);
+    codes.close();
+    ocr?.close();
+    ocr = null;
+    if (!closed) {
+      codes = codeReader();
+      resetFrame();
+      controls(false);
+    }
+  }
+  function release() {
+    lensId++;
     stream?.getTracks().forEach((track) => track.stop());
     video.srcObject = null;
-    worker?.terminate();
+    stream = null;
+    $(".lens").hidden = true;
+  }
+  function close() {
+    if (closed) return;
+    closed = true;
+    interrupt();
+    release();
     window.removeEventListener("hashchange", close);
     window.removeEventListener("pagehide", close);
     document.removeEventListener("visibilitychange", background);
-    panel.remove();
-  };
-  const close = () => {
     panel.close();
-    stop();
-  };
-  const background = () => {
-    if (document.hidden && stream && !picking) close();
-  };
+    panel.remove();
+  }
+  function background() {
+    if (document.hidden && !picking) close();
+  }
   window.addEventListener("hashchange", close);
   window.addEventListener("pagehide", close);
   document.addEventListener("visibilitychange", background);
-  panel.onclose = stop;
+  panel.onclose = close;
   $("#stop").onclick = close;
   panel.showModal();
-  function result(raw, format) {
-    if (closed) return;
-    const mode = $("#mode").value;
+
+  function parse(raw, format) {
+    const selected = selector.value;
     const id = pairingId(raw);
-    if (mode === "pair" && !id)
-      throw Error("Scan the sign-in QR from this Sprint Katha site.");
-    const data = id ? { kind: "pair", id } : extract(raw, format);
-    if (!id && mode === "contact" && !["cnic", "contact"].includes(data?.kind))
-      throw Error(
-        "No contact details found. Try a clearer photo or another mode.",
-      );
-    if (!id && mode === "receipt" && !data?.amount && !data?.items?.length)
-      throw Error(
-        "Could not find a total. Include the whole bill and try again.",
-      );
-    if (!data)
-      throw Error(
-        "No supported details found. Try better lighting or paste text.",
-      );
-    close();
-    accept(data, mode);
+    if (id && ["auto", "pair"].includes(selected)) return { kind: "pair", id };
+    if (selected === "pair") return null;
+    const data = extract(raw, format, selected);
+    return acceptsScan(data, selected, target) ? data : null;
   }
-  function frame(source) {
-    const w = source.videoWidth || source.width,
-      h = source.videoHeight || source.height;
-    if (!w || !h) throw Error("Camera is starting.");
-    const canvas = document.createElement("canvas"),
-      scale = Math.min(1, 1800 / Math.max(w, h));
-    canvas.width = Math.round(w * scale);
-    canvas.height = Math.round(h * scale);
-    canvas
-      .getContext("2d", { willReadFrequently: true })
-      .drawImage(source, 0, 0, canvas.width, canvas.height);
-    return canvas;
-  }
-  let readingId = 0;
-  async function recognize(canvas, id) {
-    status.textContent = "Reading text on this device…";
-    await script("tesseract");
-    if (closed) return;
-    const root = location.origin + "/vendor/";
-    const language = preference("ocr") === "dual" ? "eng+urd" : "eng";
-    if (!worker) {
-      worker = await Tesseract.createWorker(language, 1, {
-        workerBlobURL: false,
-        workerPath: root + "worker.min.js",
-        corePath: root + "tesseract-core-lstm.wasm.js",
-        langPath: root,
-        errorHandler: () => {
-          status.textContent =
-            "Could not load the text reader. Try again or paste text.";
-        },
-        logger: (m) => {
-          if (m.status === "recognizing text")
-            status.textContent =
-              "Reading text · " + Math.round(m.progress * 100) + "%";
-        },
-      });
-      if (closed) {
-        worker.terminate();
-        return;
-      }
-      await worker.setParameters({ tessedit_pageseg_mode: "6" });
-    }
-    const { data } = await worker.recognize(canvas);
-    if (!closed && readingId === id) result(data.text, "text");
-  }
-  async function read(source, manual = false) {
-    if (reading || closed) return;
-    reading = true;
-    try {
-      const canvas = frame(source);
-      const mode = $("#mode").value;
-      const auto =
-        performance.now() >= autoAt && preference("autoText") !== "off";
-      const code = await barcode(canvas);
-      if (closed) return;
-      if (code?.text) {
-        const parsed = extract(code.text, code.format);
-        const compatible =
-          mode === "auto" ||
-          mode === "stock" ||
-          (mode === "contact" && ["contact", "cnic"].includes(parsed?.kind)) ||
-          (mode === "receipt" && parsed?.kind === "receipt");
-        if (pairingId(code.text) || (compatible && parsed))
-          return result(code.text, code.format);
-      }
-      if (mode === "pair") {
-        if (manual)
-          throw Error("No matching QR found. Keep the whole square visible.");
-        return;
-      }
-      if (manual || auto) {
-        autoAt = Infinity;
-        capture.disabled = $("#upload").disabled = true;
-        let timeout;
-        try {
-          await Promise.race([
-            recognize(canvas, ++readingId),
-            new Promise((_, reject) => {
-              timeout = setTimeout(
-                () =>
-                  reject(
-                    Error(
-                      "Text reading timed out. Close the camera and try again.",
-                    ),
-                  ),
-                60000,
-              );
-            }),
-          ]);
-        } finally {
-          readingId++;
-          clearTimeout(timeout);
-        }
-      }
-    } catch (e) {
-      autoAt = Infinity;
-      status.textContent =
-        e.message || "Could not read this image. Try another photo.";
-    } finally {
-      reading = false;
-      capture.disabled = !video.videoWidth;
-      $("#upload").disabled = false;
-    }
-  }
-  const tick = async () => {
-    if (closed) return;
-    if (!picking && !video.paused && video.readyState >= 2) {
-      const captureNow = queued;
-      queued = false;
-      await read(video, captureNow);
-    }
-    if (!closed) timer = setTimeout(tick, 300);
-  };
-  capture.onclick = () => {
-    if (!reading) read(video, true);
-    else queued = true;
-  };
-  $("#upload").onclick = () => {
-    picking = true;
-    $("#photo").click();
-  };
-  $("#photo").oncancel = () => {
-    picking = false;
-  };
-  $("textarea").onfocus = () => {
-    autoAt = Infinity;
-  };
-  $("#photo").onchange = async (e) => {
-    picking = false;
-    autoAt = Infinity;
-    const file = e.target.files[0];
-    e.target.value = "";
-    if (!file || closed) return;
-    if (file.size > 15000000) {
-      status.textContent = "Choose an image under 15 MB.";
+  function finish(data) {
+    const problem = validate?.(data);
+    if (problem) {
+      say(problem);
       return;
     }
-    try {
-      const image = await createImageBitmap(file);
-      while (reading && !closed) await new Promise((r) => setTimeout(r, 60));
-      await read(image, true);
-      image.close();
-    } catch {
-      status.textContent = "Unsupported image. Try a JPG or PNG.";
+    const selected = selector.value;
+    close();
+    accept(data, selected);
+  }
+  function mismatch() {
+    if (selector.value === "pair")
+      return "No matching sign-in QR. Keep the whole square visible.";
+    if (selector.value === "receipt")
+      return "No readable total. Include the full amount or paste it as “Total 500”.";
+    if (selector.value === "contact")
+      return "Include a name and phone, email or CNIC number.";
+    if (selector.value === "stock")
+      return "Show a readable barcode or product label.";
+    return "No clear match. Move closer or select a document type.";
+  }
+  function schedule() {
+    clearTimeout(timer);
+    if (!closed && stream && !busy && !picking && !details.open)
+      timer = setTimeout(() => scan(), 300);
+  }
+  async function readDocument(image, id, manual, reference) {
+    controls(true);
+    say("Reading text on this device…");
+    ocr ??= textReader(language, (n) => say("Reading text · " + n + "%"));
+    let best;
+    for (const alternate of [false, true]) {
+      const output = await ocr.read(image, alternate);
+      if (!current(id)) return;
+      if (
+        !manual &&
+        (!live() ||
+          quality(sample(frame(video, 900, zoom)), reference) !== "steady")
+      ) {
+        resetFrame();
+        say("The view changed. Hold steady to try again.");
+        return;
+      }
+      const data = parse(output.text, "text");
+      if (!best || output.confidence > best.confidence) best = output;
+      if (data && output.confidence >= 55) return finish(data);
     }
+    if (manual && (!paste.value || !$(".still").hidden)) {
+      $(".still div").replaceChildren(image);
+      $(".still").hidden = false;
+      paste.value = best.text.slice(0, 30000);
+      $("summary").textContent = "Check or correct scanned text";
+      details.open = true;
+      say("Unclear scan. Rotate the photo, correct the text or try again.");
+      $(".still").scrollIntoView({ block: "nearest" });
+    } else say(mismatch());
+  }
+  async function scan(file = null, manual = false) {
+    if (closed || busy || picking || (!manual && details.open)) return;
+    const id = ++reading;
+    if (manual) {
+      controls(true);
+      say("Checking for codes…");
+    }
+    try {
+      if (!file && !live()) return;
+      const image =
+        file instanceof HTMLCanvasElement
+          ? file
+          : file
+            ? await photoFrame(file)
+            : frame(video, manual ? 2200 : 900, zoom);
+      if (!current(id)) return;
+      const now = performance.now();
+      const pixels = sample(image);
+      const state = quality(pixels, previous);
+      previous = pixels;
+      if (state !== "steady") stableSince = now;
+      const pair = selector.value === "pair";
+      const documentDue =
+        !pair &&
+        (manual ||
+          (autoText &&
+            state === "steady" &&
+            now - stableSince >= 900 &&
+            now >= nextText));
+      const full = documentDue && !manual ? frame(video, 2200, zoom) : image;
+      let found = [],
+        codeError;
+      try {
+        found = await codes.read(
+          full,
+          manual || documentDue || (pair && state === "steady"),
+        );
+      } catch (e) {
+        codeError = e.message;
+      }
+      if (!current(id)) return;
+      const matches = found
+        .filter((code) => code.text)
+        .map((code) => parse(code.text, code.format))
+        .filter(Boolean);
+      if (matches.length > 1) {
+        say("Multiple codes found. Zoom in on one code.");
+        return;
+      }
+      if (matches.length === 1) return finish(matches[0]);
+      if (documentDue) {
+        await readDocument(full, id, manual, pixels);
+        if (current(id)) nextText = performance.now() + 3200;
+      } else if (pair && codeError) say(codeError);
+      else if (manual || found.length) say(mismatch());
+      else if (state === "dark")
+        say("Too dark. Add light or move to a brighter spot.");
+      else if (state === "blank")
+        say("Move closer and bring the print into focus.");
+      else if (state === "moving") say(tips[selector.value]);
+      else if (codeError)
+        say("Codes unavailable. Capture printed text or try again.");
+      else if (!pair && !autoText)
+        say("Codes scan automatically. Press Capture for printed text.");
+    } catch (e) {
+      if (current(id)) {
+        ocr?.close();
+        ocr = null;
+        nextText = performance.now() + 5000;
+        say(e.message || "Could not read this image. Try a clearer photo.");
+      }
+    } finally {
+      if (current(id)) {
+        controls(false);
+        schedule();
+      }
+    }
+  }
+
+  function pick(input) {
+    interrupt();
+    picking = true;
+    input.click();
+  }
+  for (const input of [$("#photo"), $("#take")]) {
+    input.oncancel = () => {
+      picking = false;
+      if (stream) video.play().catch(() => {});
+      schedule();
+    };
+    input.onchange = () => {
+      picking = false;
+      const file = input.files[0];
+      input.value = "";
+      if (stream && video.paused) video.play().catch(() => {});
+      if (file) scan(file, true);
+      else schedule();
+    };
+  }
+  capture.onclick = () => {
+    if (!live()) return pick($("#take"));
+    interrupt();
+    scan(null, true);
+  };
+  $("#upload").onclick = () => pick($("#photo"));
+  selector.onchange = () => {
+    interrupt();
+    say(tips[selector.value]);
+    schedule();
+  };
+  details.ontoggle = () => {
+    interrupt();
+    if (!details.open) {
+      $("summary").textContent = "Paste text or a code";
+      $(".still div").replaceChildren();
+      $(".still").hidden = true;
+      paste.value = "";
+      if (live()) say(tips[selector.value]);
+      schedule();
+    }
+  };
+  $("#rotate").onclick = () => {
+    const source = $(".still canvas");
+    const rotated = document.createElement("canvas");
+    rotated.width = source.height;
+    rotated.height = source.width;
+    const ctx = rotated.getContext("2d");
+    ctx.translate(rotated.width, 0);
+    ctx.rotate(Math.PI / 2);
+    ctx.drawImage(source, 0, 0);
+    $(".still div").replaceChildren(rotated);
+    paste.value = "";
+    scan(rotated, true);
   };
   $("#paste").onclick = () => {
+    const raw = paste.value.trim();
+    const data = parse(raw, /^[\w.-]+$/.test(raw) ? "code" : "text");
+    if (data) finish(data);
+    else say(mismatch());
+  };
+
+  function setZoom(value) {
+    zoom = value;
+    video.style.transform = "scale(" + zoom + ")";
+    $("#zoom").textContent = zoom + "×";
+    resetFrame();
+  }
+  $("#zoom").onclick = () => {
+    interrupt();
+    setZoom(zoom === 1 ? 1.5 : zoom === 1.5 ? 2 : 1);
+    schedule();
+  };
+  torch.onclick = async () => {
+    const track = stream?.getVideoTracks()[0];
+    const enabled = torch.getAttribute("aria-pressed") !== "true";
     try {
-      const raw = $("textarea").value.trim();
-      result(raw, /^[\w.-]+$/.test(raw) ? "code" : "text");
-    } catch (e) {
-      status.textContent = e.message;
+      await track.applyConstraints({ advanced: [{ torch: enabled }] });
+      torch.setAttribute("aria-pressed", String(enabled));
+      resetFrame();
+    } catch {
+      say("Light unavailable. Try brighter surroundings.");
     }
   };
-  (async () => {
+  flip.onclick = () => {
+    const index = devices.findIndex(
+      (d) => d.deviceId === stream.getVideoTracks()[0].getSettings().deviceId,
+    );
+    start(devices[(index + 1) % devices.length].deviceId);
+  };
+  function unavailable(message) {
+    release();
+    view.hidden = true;
+    $("#retry").hidden = false;
+    capture.textContent = "Take photo";
+    controls(busy);
+    if (!busy) say(message);
+  }
+  async function start(deviceId) {
+    interrupt();
+    release();
+    const token = lensId;
+    view.hidden = false;
+    $("#retry").hidden = true;
+    capture.innerHTML = icon("scan") + " Capture";
+    capture.disabled = true;
+    flip.hidden = torch.hidden = true;
+    torch.setAttribute("aria-pressed", "false");
+    setZoom(1);
     try {
-      stream = await navigator.mediaDevices.getUserMedia({
+      if (!navigator.mediaDevices?.getUserMedia)
+        return unavailable(
+          "Live camera requires HTTPS and a supported browser. Take or choose a photo.",
+        );
+      const constraints = deviceId
+        ? { deviceId: { exact: deviceId } }
+        : { facingMode: { ideal: preference("camera") || "environment" } };
+      const media = await navigator.mediaDevices.getUserMedia({
         audio: false,
         video: {
-          facingMode: { ideal: preference("camera") || "environment" },
+          ...constraints,
           width: { ideal: 1920 },
           height: { ideal: 1080 },
         },
       });
-      if (closed) {
-        stream.getTracks().forEach((t) => t.stop());
-        return;
-      }
+      if (token !== lensId) return media.getTracks().forEach((t) => t.stop());
+      stream = media;
+      const track = stream.getVideoTracks()[0];
+      track.onended = () => {
+        if (token === lensId)
+          unavailable("Camera disconnected. Retry or choose a photo.");
+      };
       video.srcObject = stream;
+      video.muted = true;
       await video.play();
-      capture.disabled = false;
-      autoAt = performance.now() + 2800;
-      status.textContent =
-        mode === "pair"
-          ? "Point at the QR on your other device."
-          : "Hold steady. Codes are read automatically.";
-      tick();
-    } catch {
-      status.textContent =
-        "Camera unavailable. Allow access on HTTPS, choose a photo or paste text.";
-      $(".viewfinder").hidden = true;
+      if (token !== lensId) return;
+      $(".lens").hidden = false;
+      controls(busy);
+      resetFrame();
+      if (!busy && !details.open && !picking) say(tips[selector.value]);
+      schedule();
+      const capabilities = track.getCapabilities?.() || {};
+      torch.hidden = !capabilities.torch;
+      if (capabilities.focusMode?.includes("continuous"))
+        track
+          .applyConstraints({ advanced: [{ focusMode: "continuous" }] })
+          .catch(() => {});
+      navigator.mediaDevices
+        .enumerateDevices?.()
+        .then((list) => {
+          if (token !== lensId) return;
+          devices = list.filter((d) => d.kind === "videoinput" && d.deviceId);
+          flip.hidden = devices.length < 2;
+        })
+        .catch(() => {});
+    } catch (e) {
+      if (token !== lensId) return;
+      unavailable(
+        e.name === "NotAllowedError"
+          ? "Allow camera access in your browser’s site settings, or take a photo."
+          : "Camera unavailable. Close other camera apps, retry or choose a photo.",
+      );
     }
-  })();
+  }
+  video.onresize = () => {
+    if (!video.videoWidth) return;
+    view.style.aspectRatio = String(
+      Math.max(0.84, Math.min(1.9, video.videoWidth / video.videoHeight)),
+    );
+    resetFrame();
+  };
+  $("#retry").onclick = () => start();
+  start();
 }

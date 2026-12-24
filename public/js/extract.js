@@ -17,10 +17,15 @@ function phone(s) {
 }
 function number(value) {
   const s = String(value ?? "")
-    .replace(/,/g, "")
     .replace(/^(?:rs\.?|pkr|usd|aed|sar|gbp|eur|[$£€])\s*/i, "")
     .trim();
-  return /^\d{1,9}(?:\.\d{1,2})?$/.test(s) ? s : "";
+  const amount = s.replace(/,/g, "");
+  if (
+    s.includes(",") &&
+    !/^\d{1,3}(?:(?:,\d{2})+|(?:,\d{3})*),\d{3}(?:\.\d{1,2})?$/.test(s)
+  )
+    return "";
+  return /^\d{1,9}(?:\.\d{1,2})?$/.test(amount) ? amount : "";
 }
 const sku = (value) =>
   /^[\w./-]{1,48}$/.test(value ?? "") ? String(value) : "";
@@ -100,23 +105,35 @@ function product(o) {
 }
 function receiptLines(lines) {
   const result = [];
+  const bill = lines.some((l) =>
+    /total|receipt|invoice|کل رقم|میزان|amount (?:due|payable)/i.test(l),
+  );
   for (const line of lines) {
     if (
-      /^(?:sub.?total|total|grand|tax|amount|cash|balance|paid|change|discount|invoice|date|phone|tel|gst|receipt|bill|qty|item\s+qty)\b/i.test(
+      /^(?:sub.?total|total|grand|net|tax|amount|cash|balance|paid|change|discount|invoice|date|phone|tel|mobile|cell|whatsapp|gst|vat|receipt|bill|qty|item\s+qty|sku|price|mrp|barcode|rs|pkr|cnic|name|identity|customer|taxes|payment|round|service charge|delivery|tip)\b/i.test(
         line,
       )
     )
       continue;
     const m =
+      line
+        .match(/^(\d{1,5})\s+([\p{L}].{1,47}?)\s+([\d,.]+)\s+[\d,.]+$/u)
+        ?.map((v, i, a) => (i === 1 ? a[2] : i === 2 ? a[1] : v)) ||
       line.match(
         /^(.{2,48}?)\s+(\d{1,5})\s*(?:[x×@*]\s*|\s+)(?:rs\.?\s*)?([\d,.]+)(?:\s+[\d,.]+)?$/i,
       ) ||
       line
         .match(/^(\d{1,5})\s*[x×*]\s*(.+?)\s+([\d,.]+)$/i)
         ?.map((s, i, a) => (i === 1 ? a[2] : i === 2 ? a[1] : s));
-    if (m && number(m[3]) && /[\p{L}]/u.test(m[1]))
+    if (
+      /^(?:کل رقم|میزان)|(?:\+?92[ -]?|0)3\d{2}[ -]?\d{3}[ -]?\d{4}\b/.test(
+        line,
+      )
+    )
+      continue;
+    if (m && Number(m[2]) && number(m[3]) && /[\p{L}]/u.test(m[1]))
       result.push(product({ name: m[1], qty: m[2], price: m[3] }));
-    else if (lines.some((l) => /total|receipt|invoice|کل رقم/i.test(l))) {
+    else if (bill) {
       const simple = line.match(
         /^([\p{L}][\p{L} .()/-]{1,45})\s+(?:rs\.?\s*)?([\d,.]+)$/iu,
       );
@@ -126,9 +143,31 @@ function receiptLines(lines) {
   }
   return result.slice(0, 50);
 }
-export function extract(raw, format = "text") {
+// Rank explicit invoice totals above tender, which may include change.
+function totalAmount(lines) {
+  let best = "",
+    rank = 0;
+  for (const line of lines) {
+    const match = line.match(
+      /^(grand\s*total|net\s*(?:total|amount|payable)|total(?:\s+(?:amount|due|payable))?|amount\s*(?:due|paid|payable)|balance\s*due|کل رقم|میزان)[\s:=.-]*(?:(?:rs\.?|pkr|usd|aed|sar|eur|gbp|[$£€])[\s:=-]*)?([\d,.]+)(?!\s+\d)(?=\s|\/-?$|$)/i,
+    );
+    if (!match) continue;
+    const priority = /^(?:grand|net|کل رقم|میزان)/i.test(match[1])
+      ? 3
+      : /^(?:amount\s*paid|balance)/i.test(match[1])
+        ? 1
+        : 2;
+    const amount = number(match[2]);
+    if (amount && priority >= rank) {
+      best = amount;
+      rank = priority;
+    }
+  }
+  return best;
+}
+export function extract(raw, format = "text", mode = "auto") {
   if (typeof raw !== "string" || raw.length > 30000) return null;
-  const s = digits(raw.trim());
+  const s = digits(raw.trim()).replace(/[‐‑‒–—−]/g, "-");
   if (!s) return null;
   if (/^BEGIN:VCARD|^MECARD:/i.test(s)) return card(s);
   if (/^tel:/i.test(s)) return person({ phone: s.slice(4) });
@@ -174,76 +213,137 @@ export function extract(raw, format = "text") {
   }
   if (/^[- \d]{14,24}$/.test(s) && s.replace(/\D/g, "").length >= 15)
     return null;
-  if (format !== "text" && sku(s) && !/^\d{5}-\d{7}-\d$/.test(s))
+  const isQR = /qr/i.test(format) || format === "code";
+  if (
+    (isQR || format === "text") &&
+    mode !== "stock" &&
+    /^(?:\+?92|0)3\d{9}$/.test(s)
+  )
+    return person({ phone: s });
+  if (
+    format !== "text" &&
+    sku(s) &&
+    !/^\d{5}-\d{7}-\d$/.test(s) &&
+    !(mode === "contact" && isQR && /^\d{13}$/.test(s)) &&
+    (!isQR || mode === "stock" || /\d/.test(s))
+  )
     return product({ barcode: s });
   const lines = s
     .split(/[\r\n]+/)
     .map((x) => x.trim())
     .filter(Boolean)
     .slice(0, 400);
-  const cnic = s.match(/\b(\d{5})[ -]?(\d{7})[ -]?(\d)\b/);
+  const cnic = s.match(/\b(\d{5})[ \t-]*(\d{7})[ \t-]*(\d)\b/);
   const identity =
     cnic &&
-    (/\b(?:cnic|pakistan|identity|nadra|شناختی)\b/i.test(s) ||
-      cnic[0].includes("-"));
-  const total = lines
-    .map((line) =>
-      line.match(
-        /^(?:grand\s*total|net\s*(?:total|amount|payable)|total(?:\s+(?:amount|due|payable))?|amount\s*(?:due|paid|payable)|balance\s*due|کل رقم|میزان)\s*[:=\-]?\s*(?:(?:rs\.?|pkr|usd|aed|sar|eur|gbp|[$£€])\s*)?([\d,.]+)/i,
-      ),
-    )
-    .filter(Boolean);
+    (/\b(?:cnic|pakistan|identity|nadra)\b|شناختی/i.test(s) ||
+      cnic[0].includes("-") ||
+      mode === "contact");
+  const total = totalAmount(lines);
+  const withoutID = identity ? s.replace(cnic[0], "") : s;
   const tel =
-    s.match(/(?:\+?92[ -]?|0)3\d{2}[ -]?\d{3}[ -]?\d{4}\b/)?.[0] ||
-    s.match(
-      /(?:tel|cell|mob(?:ile)?|phone|whatsapp)\s*[:.]?\s*(\+?[\d ()-]{7,20})/i,
+    withoutID.match(
+      /(?<!\d)(?:\+?92[ .-]?|0)\(?3\d{2}\)?[ .-]?\d{3}[ .-]?\d{4}\b/,
+    )?.[0] ||
+    withoutID.match(
+      /(?:tel|cell|mob(?:ile)?|phone|whatsapp)\b[ \t:.-]*(\+?[\d ()-]{7,20})/i,
     )?.[1];
   const email = s.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i)?.[0];
-  const address = s.match(/^(?:address|addr|پتہ)\s*:?\s*(.+)$/im)?.[1];
-  const label = s.match(/^(?:full name|name|نام)\s*:?\s*([^\n\r]+)/im)?.[1];
+  const address = s.match(/^(?:address|addr|پتہ)[ \t:.-]+(.+)$/im)?.[1];
+  const label = s
+    .match(
+      /^(?:full name|name|نام)(?:[ \t:.-]*\r?\n|[ \t:.-]+)[ \t]*([^\n\r]+)/im,
+    )?.[1]
+    ?.trim();
   const first = lines.find(
     (l) =>
-      /[\p{L}]/u.test(l) &&
-      !/@|^(?:tel|mob|phone|email|address|invoice|receipt|total|cnic|identity|pakistan|islamic|national|father|date|gender|country|www\.)/i.test(
+      /[\p{L}]{2}/u.test(l) &&
+      !/@|^(?:tel|cell|mob|phone|whatsapp|email|address|invoice|receipt|total|sub.?total|grand total|net (?:amount|payable|total)|amount|cash\b|balance|change\b|paid\b|tax\b|gst\b|discount|cnic|identity|pakistan|islamic|national|father|date|gender|country|www\.|name\b|sku\b|barcode|price\b|mrp\b|qty\b|quantity|pkr\b|rs\b|کل رقم|میزان)/i.test(
         l,
       ),
   );
+  const name = label
+    ?.replace(/[ \t]+(?:father|phone|tel|mob(?:ile)?|cnic)\b.*/i, "")
+    .trim();
   if (identity) {
     return {
-      ...person({ name: label || first, phone: tel, email, address }),
+      ...person({ name: name || first, phone: tel, email, address }),
       kind: "cnic",
       cnic: cnic.slice(1).join("-"),
     };
   }
   const items = receiptLines(lines);
-  if (
-    total.length ||
-    items.length ||
-    /\b(?:invoice|receipt|cash memo)\b/i.test(s)
-  ) {
+  const bill = /\b(?:invoice|receipt|cash memo|sub.?total|grand total)\b/i.test(
+    s,
+  );
+  if (total || bill || (items.length && !(tel || email || name))) {
     return {
       kind: "receipt",
-      name: clean(first),
-      amount: number(total.at(-1)?.[1]),
+      name: clean(
+        first && !items.some((i) => first.includes(i.name)) ? first : "",
+      ),
+      amount: total,
       items,
     };
   }
-  if (tel || email || label || address)
-    return person({ name: label || first, phone: tel, email, address });
+  if (phone(tel) || email || name || address)
+    return person({ name: name || first, phone: tel, email, address });
   const price = s.match(
-    /(?:price|mrp|rs\.?|pkr)\s*[:=]?\s*(?:(?:rs\.?|pkr)\s*)?([\d,.]+)/i,
+    /\b(?:price|mrp|rs\.?|pkr)[ \t:=.-]*(?:(?:rs\.?|pkr)[ \t:=.-]*)?([\d,.]+)/i,
   )?.[1];
   const barcode =
-    s.match(/(?:sku|barcode|item code)\s*[:=]?\s*([\w./-]+)/i)?.[1] ||
+    s.match(/\b(?:sku|barcode|item code)\b\s*[:=#-]?\s*([\w./-]+)/i)?.[1] ||
     s.match(/^\d{8,14}$/m)?.[0];
   if (price || barcode)
     return product({
-      name: first?.replace(/^(?:product|item)\s*:\s*/i, ""),
+      name: first
+        ?.replace(/^(?:product|item)\s*:\s*/i, "")
+        .replace(/\s+(?:rs\.?|price|mrp|pkr)\b.*/i, ""),
       price,
       barcode,
       qty: s.match(/(?:qty|quantity)\s*[:=]?\s*(\d+)/i)?.[1],
     });
-  if (format === "text" && first && !/(?:\d[ -]*){14}/.test(s))
-    return person({ name: first });
   return null;
+}
+
+// Both the live reader and file/paste inputs use the same destination checks.
+export function acceptsScan(data, mode, target) {
+  if (!data) return false;
+  const contact =
+    ["cnic", "contact"].includes(data.kind) &&
+    !!(data.name || data.phone || data.email || data.address || data.cnic);
+  const product = data.kind === "stock" && !!(data.barcode || data.name);
+  const receipt =
+    data.kind === "receipt" && !!(data.amount || data.items.length);
+  if (target === "bill") return product;
+  if (["in", "out", "party"].includes(target)) return receipt && !!data.amount;
+  if (mode === "contact") return contact;
+  if (mode === "stock") return product || (receipt && !!data.items.length);
+  if (mode === "receipt") return receipt;
+  return mode === "auto" && (product || contact || receipt);
+}
+
+// Different detectors may report the same UPC-A as a zero-prefixed EAN-13.
+// Prefer an exact code over an equivalent code, then a non-conflicting name.
+export function stockIndex(stock, { barcode, name }) {
+  if (barcode) {
+    const exact = stock.findIndex((p) => p.barcode === barcode);
+    if (exact >= 0) return exact;
+    const alias = /^\d{12}$/.test(barcode)
+      ? "0" + barcode
+      : /^0\d{12}$/.test(barcode)
+        ? barcode.slice(1)
+        : "";
+    if (alias) {
+      const match = stock.findIndex((p) => p.barcode === alias);
+      if (match >= 0) return match;
+    }
+  }
+  return name
+    ? stock.findIndex(
+        (p) =>
+          (!barcode || !p.barcode) &&
+          p.name.toLowerCase() === name.toLowerCase(),
+      )
+    : -1;
 }

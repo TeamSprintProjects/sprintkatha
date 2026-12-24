@@ -1,4 +1,5 @@
 import { billFilters, billRow, matchesBill, receipt } from "./bills.js";
+import { stockIndex } from "./extract.js";
 import { tools, scanButton } from "./scan-tools.js";
 import { DAY, dayKey, history, summary, toPaisa } from "./ledger.js";
 import {
@@ -1514,11 +1515,7 @@ function scanTools() {
     update,
     label: unit(),
     addToCart(data) {
-      const i = db.stock.findIndex(
-        (p) =>
-          (data.barcode && p.barcode === data.barcode) ||
-          (data.name && p.name.toLowerCase() === data.name.toLowerCase()),
-      );
+      const i = stockIndex(db.stock, data);
       if (i < 0)
         return error(
           "No match. Add this product and its barcode in Inventory first.",

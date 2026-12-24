@@ -59,19 +59,23 @@
 .camera-panel .viewfinder {
   position: relative;
   aspect-ratio: 1.45;
+  width: 100%;
+  max-height: 43dvh;
   border-radius: 16px;
   background: var(--bg);
   overflow: hidden;
 }
 .viewfinder video {
+  position: absolute;
+  inset: 0;
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: cover;
   display: block;
 }
-.viewfinder div {
+.viewfinder .scan-guide {
   position: absolute;
-  inset: 8%;
+  inset: 3%;
   border: 2px solid #cab7ff;
   border-radius: 14px;
   box-shadow: 0 0 0 100px #110a203b;
@@ -161,6 +165,49 @@
 }
 [hidden] {
   display: none !important;
+}
+.camera-panel .lens {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 10px 0;
+}
+.lens button {
+  min-height: 40px;
+  padding: 0 14px;
+  border-radius: 20px;
+  background: var(--tint);
+  color: var(--primary);
+  font-size: 14px;
+  font-weight: 650;
+}
+.lens #flip {
+  margin-left: auto;
+}
+.lens [aria-pressed="true"] {
+  background: var(--primary);
+  color: #201339;
+}
+.camera-panel button:disabled {
+  opacity: 0.6;
+  cursor: wait;
+}
+.camera-panel .still {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+.still div {
+  flex: 1;
+  min-width: 0;
+}
+.still canvas {
+  display: block;
+  width: 100%;
+  max-height: 110px;
+  object-fit: contain;
+  border-radius: 6px;
 }
 
 /* Keep the email and QR links within the sign-in card on short screens. */
