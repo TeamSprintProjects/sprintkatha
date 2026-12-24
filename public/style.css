@@ -260,7 +260,7 @@ aside .icon {
   width: 19px;
   height: 19px;
 }
-@media (max-height: 680px) {
+@media (max-height: 780px) {
   aside nav,
   aside footer {
     gap: 2px;
@@ -268,6 +268,27 @@ aside .icon {
   aside nav button,
   aside footer button {
     padding-block: 6px;
+  }
+}
+@media (max-height: 710px) {
+  aside nav button,
+  aside footer button {
+    padding-block: 4px;
+    gap: 2px;
+  }
+  aside .profile {
+    padding-top: 5px;
+    margin-top: 0;
+  }
+  aside .profile .face {
+    width: 32px;
+    height: 32px;
+  }
+}
+@media (max-height: 630px) {
+  aside nav {
+    min-height: 96px;
+    overflow-y: auto;
   }
 }
 aside nav button:hover,
@@ -284,7 +305,12 @@ aside [aria-current] {
 }
 footer {
   margin-top: auto;
-  padding-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--border);
+}
+aside footer [data-action="installments"] {
+  font-size: 10.5px;
+  letter-spacing: -0.3px;
 }
 .profile {
   border-top: 1px solid var(--border);
@@ -415,7 +441,7 @@ header .tool .icon {
   z-index: 6;
   bottom: calc(24px + var(--safe));
   right: max(15px, env(safe-area-inset-right));
-  width: 58px;
+  width: 48px;
   aspect-ratio: 1;
   border-radius: 50%;
   background: var(--primary);
@@ -1102,7 +1128,7 @@ dialog p {
     --top: 56px;
   }
   .fab {
-    width: 50px;
+    width: 46px;
     right: 12px;
   }
   .tools {
@@ -1260,7 +1286,7 @@ dialog p {
   }
   main {
     padding-top: 17px;
-    padding-bottom: calc(96px + var(--safe));
+    padding-bottom: calc(76px + var(--safe));
   }
   .bottom {
     position: fixed;
@@ -1272,16 +1298,21 @@ dialog p {
     background: var(--surface);
     border-top: 1px solid var(--border);
     box-shadow: 0 -3px 15px #10111922;
-    padding: 6px calc(70px + env(safe-area-inset-right)) calc(6px + var(--safe))
+    padding: 3px calc(60px + env(safe-area-inset-right)) calc(3px + var(--safe))
       max(4px, env(safe-area-inset-left));
   }
   .bottom button {
     font-weight: 570;
-    gap: 4px;
-    font-size: 11px;
+    gap: 2px;
+    padding: 0;
+    font-size: 10.5px;
     width: 20%;
-    height: 51px;
+    height: 46px;
     position: relative;
+  }
+  .bottom .icon {
+    width: 18px;
+    height: 18px;
   }
   .bottom [aria-current] {
     color: var(--primary);
@@ -1293,20 +1324,27 @@ dialog p {
   .bottom [aria-current]:before {
     content: "";
     position: absolute;
-    top: -7px;
-    width: 31px;
+    top: -4px;
+    width: 27px;
     height: 3px;
     background: currentColor;
     border-radius: 0 0 6px 6px;
   }
   .fab {
-    width: 50px;
-    right: calc(12px + env(safe-area-inset-right));
-    bottom: calc(8px + var(--safe));
+    width: 42px;
+    right: calc(10px + env(safe-area-inset-right));
+    bottom: calc(5px + var(--safe));
     box-shadow: 0 4px 16px #0003;
   }
-  .fab svg {
-    width: 23px;
+  .fab .icon {
+    width: 20px;
+    height: 20px;
+  }
+  .fab::after {
+    content: "";
+    position: absolute;
+    inset: -2px;
+    border-radius: 50%;
   }
   .heading {
     margin-bottom: 18px;
@@ -1580,16 +1618,13 @@ dialog p {
   .heading .secondary {
     font-size: 12px;
   }
-  .bottom {
-    padding-right: 60px;
-  }
   .bottom button {
     font-size: 10px;
   }
   .fab {
-    right: 9px;
-    width: 45px;
-    bottom: calc(10px + var(--safe));
+    right: calc(8px + env(safe-area-inset-right));
+    width: 40px;
+    bottom: calc(6px + var(--safe));
   }
   .filters button {
     padding: 0 6px;

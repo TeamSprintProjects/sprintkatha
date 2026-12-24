@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 108">
+  <defs>
+    <linearGradient id="violet" x2=".55" y2="1"><stop stop-color="#dcbeff"/><stop offset=".47" stop-color="#9964ff"/><stop offset="1" stop-color="#5622db"/></linearGradient>
+    <linearGradient id="gold" x2=".55" y2="1"><stop stop-color="#fff7b7"/><stop offset=".47" stop-color="#ffce38"/><stop offset="1" stop-color="#f28806"/></linearGradient>
+    <linearGradient id="paper" x2=".55" y2="1"><stop stop-color="#ffffff"/><stop offset=".47" stop-color="#f9fdff"/><stop offset="1" stop-color="#c2d9fa"/></linearGradient>
+    <linearGradient id="dark" x2=".55" y2="1"><stop stop-color="#474484"/><stop offset=".47" stop-color="#1c165a"/><stop offset="1" stop-color="#15102b"/></linearGradient>
+  </defs>
+  <g transform="rotate(-7 59 60)">
+    <path stroke="#7465db" stroke-width="5" d="M59 38V19"/>
+    <circle cx="59" cy="19" r="8" fill="url(#violet)"/>
+    <rect x="8" y="47" width="103" height="29" rx="12" fill="url(#violet)"/>
+    <rect x="17" y="34" width="85" height="61" rx="27" fill="#918ddd"/>
+    <rect x="17" y="30" width="85" height="61" rx="27" fill="url(#paper)" stroke="white"/>
+    <rect x="25" y="40" width="69" height="40" rx="19" fill="url(#dark)" stroke="#95a5f1" stroke-width="2"/>
+    <path d="M43 55v8m33-8v8" stroke="#6ffbff" stroke-width="7" stroke-linecap="round"/>
+    <path d="M54 66q5 6 11 0" stroke="#6ffbff" stroke-width="3" fill="none" stroke-linecap="round"/>
+  </g>
+  <path d="M96 6q2 14 15 16-13 2-15 16-2-14-15-16Q94 20 96 6Z" fill="url(#gold)" stroke="#fff1bb"/>
+  <path d="M22 14q1 9 10 10-9 1-10 10-1-9-10-10 9-1 10-10Z" fill="url(#violet)"/>
+</svg>

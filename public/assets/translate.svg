@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 108">
+  <defs>
+    <linearGradient id="violet" x2=".55" y2="1"><stop stop-color="#dcbeff"/><stop offset=".47" stop-color="#9964ff"/><stop offset="1" stop-color="#5622db"/></linearGradient>
+    <linearGradient id="paper" x2=".55" y2="1"><stop stop-color="#ffffff"/><stop offset=".47" stop-color="#f9fdff"/><stop offset="1" stop-color="#c2d9fa"/></linearGradient>
+  </defs>
+  <g transform="rotate(-9 42 40)">
+    <path id="bubble" d="M26 16h31q15 0 15 15v23q0 15-15 15H42L25 80V69Q11 68 11 54V31q0-15 15-15Z" fill="url(#violet)" stroke="#ecd6ff"/>
+    <path d="m30 55 11-26 11 26m-17-9h12" stroke="white" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+  <g transform="rotate(8 82 70)">
+    <path d="M67 41h26q15 0 15 15v21q0 12-12 14v10L81 91H67q-14 0-14-14V55q0-14 14-14" fill="#8881d6"/>
+    <path d="M67 38h26q15 0 15 15v21q0 12-12 14v10L81 88H67q-14 0-14-14V52q0-14 14-14" fill="url(#paper)" stroke="white"/>
+    <path d="m78 49 2 5M66 57h29m-6 1q-4 13-21 19m4-18q6 13 20 18" fill="none" stroke="#6744ce" stroke-width="4.5" stroke-linecap="round"/>
+  </g>
+</svg>

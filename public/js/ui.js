@@ -43,7 +43,7 @@ export const dateLine = () =>
   `<div class="date">${icon("calendar-days", 16)}<span id="date"></span><i></i>${icon("clock-3", 16)}<time></time></div>`;
 export const match = (text, query) =>
   text.toLowerCase().includes(query.trim().toLowerCase());
-export const menu = [
+export const mainMenu = [
   ["home", "Home", "house"],
   ["customers", "Customers", "users"],
   ["suppliers", "Suppliers", "truck"],
@@ -52,8 +52,13 @@ export const menu = [
   ["inventory", "Inventory", "package"],
   ["reports", "Reports", "chart-no-axes-combined"],
   ["staff", "Staff", "contact-round"],
+];
+export const footerMenu = [
+  ["installments", "Installments", "calendar-clock"],
+  ["tools", "Tools", "layout-grid"],
   ["settings", "Settings", "settings-2"],
 ];
+export const menu = [...mainMenu, ...footerMenu];
 export const actions = [
   ["bill", "New bill", "receipt-text", "violet"],
   ["in", "Cash in", "arrow-down-left", "green"],
@@ -68,6 +73,32 @@ export const bottomMenu = [
   ["inventory", "Stock", "package"],
   ["more", "More", "menu"],
 ];
+// A single mounted button keeps focus and reuses its icon between updates.
+const addCustomer = ["customer", "Add customer", "user-round-plus"];
+const cornerActions = {
+  home: addCustomer,
+  customers: addCustomer,
+  suppliers: ["supplier", "Add supplier", "truck-plus"],
+  cash: ["cash-entry", "New cash entry", "wallet-cards"],
+  bills: ["bill", "New bill", "file-plus-2"],
+  inventory: ["stock", "Add stock", "package-plus"],
+  reports: ["report", "Cash report", "chart-column"],
+  staff: ["staff-add", "Add staff", "user-plus"],
+  installments: ["new-plan", "New installment plan", "calendar-plus"],
+  tools: ["find-tool", "Find a tool", "search"],
+  settings: ["setup", "Business card", "pencil-line"],
+};
+
+function renderCornerAction(button, page) {
+  const shortcut = cornerActions[page];
+  button.hidden = !shortcut;
+  if (!shortcut || button.dataset.action === shortcut[0]) return;
+  const [action, label, symbol] = shortcut;
+  button.dataset.action = action;
+  button.setAttribute("aria-label", label);
+  button.innerHTML = icon(symbol, 22);
+}
+
 function ownerIcon(owner) {
   return owner ? face(owner, 0) : icon("user", 20);
 }
@@ -86,11 +117,10 @@ function shell(db) {
   const nav = ([id, label, symbol]) =>
     btn(id, icon(symbol, 21) + "<span>" + label + "</span>");
   return `<button data-action="skip" class="skip">Skip to content</button>
- <aside>${btn("home", brand, "mark", "Sprint Katha home")}<nav aria-label="Main">${menu
-   .slice(0, 8)
-   .map((n) => nav(n))
+ <aside>${btn("home", brand, "mark", "Sprint Katha home")}<nav aria-label="Main">${mainMenu
+   .map(nav)
    .join("")}</nav>
- <footer>${nav(menu[8])}${btn("switch", ownerIcon(db.owner), "profile", switchTitle(db.owner))}</footer></aside>
+ <footer>${footerMenu.map(nav).join("")}${btn("switch", ownerIcon(db.owner), "profile", switchTitle(db.owner))}</footer></aside>
  <div class="shell"><header>
  ${btn("home", brand + "Sprint Katha", "brand")}
  ${btn("switch", '<span class="store">' + icon("store", 18) + "</span><span>Switch business</span>" + icon("chevron-down", 15), "switch", "Switch business")}
@@ -102,7 +132,7 @@ function shell(db) {
   <div id="home-intro" hidden>${heading(db, "home")}${quickLinks()}</div>
   <div id="page-content"></div></main></div>
  <nav class="bottom" aria-label="Mobile">${bottomMenu.map((n) => nav(n)).join("")}</nav>
- ${btn("customer", icon("user-round-plus", 26), "fab", "Add customer")}`;
+ <button type="button" class="fab" hidden></button>`;
 }
 
 // The chrome and illustrated shortcuts stay mounted between dashboard updates.
@@ -113,13 +143,14 @@ export function renderLayout(root, content, page, db, hidden, unread, canSave) {
     root.innerHTML = shell(db);
     previousContent = undefined;
   }
+  renderCornerAction(root.querySelector(".fab"), page);
   const mobilePage = ["customers", "suppliers"].includes(page)
     ? "khata"
     : bottomMenu.some(([id]) => id === page)
       ? page
       : "more";
   for (const button of root.querySelectorAll(
-    "aside nav button, aside footer [data-action=settings], .bottom button",
+    "aside nav button, aside footer button:not(.profile), .bottom button",
   )) {
     const active =
       button.dataset.action === (button.closest(".bottom") ? mobilePage : page);

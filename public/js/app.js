@@ -1,5 +1,14 @@
 import { suggestItems } from "./catalog.js";
 import { billFilters, billRow, matchesBill, receipt } from "./bills.js";
+import {
+  directory,
+  toolPage,
+  toolPreview,
+  installmentPage,
+  planPreview,
+  moreMenu,
+  findTool,
+} from "./extras.js";
 import { stockIndex } from "./extract.js";
 import { tools, scanButton } from "./scan-tools.js";
 import { DAY, dayKey, history, summary, toPaisa } from "./ledger.js";
@@ -656,6 +665,8 @@ function listPage() {
   );
 }
 function otherPage() {
+  if (page === "installments") return installmentPage(db);
+  if (page === "tools") return toolPage(db);
   if (page === "staff")
     return (
       heading(db, page, primary("staff-add", "Add staff")) +
@@ -1255,6 +1266,11 @@ function search() {
     const links = [
       ...actions,
       ...menu,
+      ...directory.map(([key, label, symbol]) => [
+        "preview:" + key,
+        label,
+        symbol,
+      ]),
       ["customer", "Add customer", "user-round-plus"],
       ["calc", "Calculator", "calculator"],
     ]
@@ -1748,24 +1764,23 @@ async function route(action) {
     case "search":
       return search();
     case "more":
+      return show("All tools", moreMenu());
+    case "cash-entry":
       return show(
-        "All tools",
-        [
-          ["scan", "Sprint Camera", "scan", "violet"],
-          ...actions,
-          ...menu.slice(1),
-        ]
-          .map(([id, label, symbol, col]) =>
-            row(
-              id,
-              label,
-              "",
-              icon("chevron-right", 16),
-              tile(symbol, col || "violet"),
-            ),
+        "New cash entry",
+        actions
+          .filter(([id]) => id === "in" || id === "out")
+          .map(([id, label, symbol, color]) =>
+            row(id, label, "", icon("chevron-right", 16), tile(symbol, color)),
           )
           .join(""),
       );
+    case "find-tool":
+      return findTool(show);
+    case "preview":
+      return toolPreview(b, show);
+    case "new-plan":
+      return show("New installment plan", planPreview());
     case "khata":
       return show("Khata", khata());
     case "period":

@@ -55,7 +55,7 @@ const info = {
       [
         "user-round-plus",
         "Open a customer khata",
-        "Tap the round person-plus button in the bottom right. Add the customer’s name and any opening balance, then record credit or cash received.",
+        "On Home or Customers, tap the round button in the bottom right. Add the customer’s name and any opening balance, then record credit or cash received.",
       ],
       [
         "receipt-text",
