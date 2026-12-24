@@ -253,18 +253,26 @@ async function display() {
 window.addEventListener("hashchange", display);
 display();
 
-// A short, dismissible brand reveal on direct visits to the welcome screen.
-if (
-  (!location.hash || location.hash === "#login") &&
-  !matchMedia("(prefers-reduced-motion: reduce)").matches
-) {
+// Show once per visit, including deep links and browser history restores.
+// Internal navigation, camera use and file selection don't start a new visit.
+function welcomeAnimation() {
+  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+  // A link opened in a background tab should animate when first seen.
+  if (document.hidden) {
+    document.addEventListener("visibilitychange", welcomeAnimation, {
+      once: true,
+    });
+    return;
+  }
   const intro = document.createElement("div");
   intro.className = "sprint-intro";
   intro.setAttribute("aria-hidden", "true");
-  intro.innerHTML = `<div class="intro-mark"><i></i><i></i><img width="76" height="90" src="assets/sprint.svg" alt=""></div>
- <strong>Sprint Katha</strong><span>By Team Sprint</span>`;
+  intro.innerHTML = `<div class="intro-content"><div class="intro-mark"><i></i><i></i><img width="76" height="90" src="assets/sprint.svg" alt=""></div>
+ <strong>Sprint Katha</strong><span>By Team Sprint</span></div>`;
   const dismiss = () => {
+    clearTimeout(timer);
     intro.remove();
+    window.removeEventListener("pagehide", dismiss);
     window.removeEventListener("keydown", dismiss);
     window.removeEventListener("hashchange", dismiss);
   };
@@ -272,8 +280,13 @@ if (
   intro.addEventListener("animationend", (e) => {
     if (e.target === intro) dismiss();
   });
+  window.addEventListener("pagehide", dismiss);
   window.addEventListener("keydown", dismiss);
   window.addEventListener("hashchange", dismiss);
   document.body.append(intro);
-  setTimeout(dismiss, 1900);
+  const timer = setTimeout(dismiss, 1900);
 }
+welcomeAnimation();
+window.addEventListener("pageshow", (event) => {
+  if (event.persisted) welcomeAnimation();
+});

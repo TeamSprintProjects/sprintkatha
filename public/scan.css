@@ -162,3 +162,10 @@
 [hidden] {
   display: none !important;
 }
+
+/* Keep the email and QR links within the sign-in card on short screens. */
+@media (max-height: 740px) {
+  .signin .auth-links {
+    margin-top: 7px;
+  }
+}

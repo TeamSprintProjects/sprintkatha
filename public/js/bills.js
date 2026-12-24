@@ -1,0 +1,63 @@
+// Display recorded sales using the original prices, payment split and entry ID.
+// The same money formatter applies the business currency and balance privacy.
+import { btn, esc, fmt, icon, match, pair, timeOf } from "./ui.js";
+
+export const billFilters = ["All", "Cash", "Credit", "Split", "Reversed"];
+
+export function matchesBill(t, query, filter, reversed) {
+  if (filter !== "All" && filter !== (reversed ? "Reversed" : t.method))
+    return false;
+  return (
+    !query ||
+    match(
+      `Bill #${t.bill} ${t.name} ${t.method} ${t.description || ""}`,
+      query,
+    ) ||
+    !!t.lines?.some((line) => match(line.name, query))
+  );
+}
+
+function status(t, reversed) {
+  const label = reversed ? "Reversed" : t.method;
+  const color = reversed ? "bad" : label === "Cash" ? "good" : "accent";
+  return `<span class="bill-status ${color}">${esc(label)}</span>`;
+}
+
+export function billRow(t, index, reversed, money) {
+  const when = fmt(t.time, { day: "numeric", month: "short" });
+  return btn(
+    "entry:" + index,
+    `<span class="bill-symbol">${icon("receipt-text", 19)}</span>
+    <span class="who">Bill #${esc(t.bill)}<small>${esc(t.name)}</small></span>
+    ${status(t, reversed)}
+    <span class="amount">${money(t.cash + t.delta)}<small>${when} · ${timeOf(t.time)}</small></span>
+    ${icon("chevron-right", 15)}`,
+    "row bill-row",
+  );
+}
+
+export function receipt(t, business, number, reversed, money) {
+  // The two sample bills predate itemized sales. Don't invent products.
+  const items = (t.lines || [])
+    .map(
+      (line) => `
+    <li><span>${esc(line.name)}<small>${esc(line.qty)} × ${money(line.price)}</small></span>
+        ${money(line.qty * line.price)}</li>`,
+    )
+    .join("");
+  const date = fmt(t.time, { day: "numeric", month: "short", year: "numeric" });
+  return `<article class="receipt">
+    <div class="receipt-heading">
+      <div><h3>${esc(business)}</h3><p>${date} · ${timeOf(t.time)}</p></div>
+      ${status(t, reversed)}
+    </div>
+    ${pair("Customer", esc(t.name))}
+    ${items ? '<ul class="receipt-items">' + items + "</ul>" : ""}
+    <div class="receipt-total">${pair("Bill total", money(t.cash + t.delta))}</div>
+    ${pair("Paid at sale", money(t.cash))}
+    ${pair("Added to khata", money(t.delta))}
+    ${reversed ? pair("Original payment", esc(t.method)) : ""}
+    ${t.description ? pair("Note", esc(t.description)) : ""}
+    <p class="receipt-reference">Entry #${number} · ${esc(t.note)}</p>
+  </article>`;
+}

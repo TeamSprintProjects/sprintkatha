@@ -1,0 +1,233 @@
+/* Bill history and dashboard receipts */
+.recent-bills {
+  grid-column: 1 / -1;
+}
+.bill-preview {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 calc(var(--gap) * 2);
+  margin-top: 12px;
+}
+.bill-preview .bill-row {
+  padding-block: 3px;
+}
+.bill-preview .bill-row + .bill-row {
+  border: 0;
+}
+.bill-preview .bill-row + .bill-row::before {
+  content: "";
+  position: absolute;
+  width: 1px;
+  left: calc(-1 * var(--gap));
+  height: 34px;
+  background: var(--border);
+}
+.first-bill,
+.receipt-heading,
+.receipt-items li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.first-bill {
+  margin-top: 10px;
+}
+.first-bill .primary {
+  flex: none;
+}
+.bill-symbol {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 38px;
+  height: 40px;
+  border-radius: 11px;
+  background: var(--tint);
+  color: var(--primary);
+}
+.bill-row .amount {
+  min-width: 120px;
+}
+.bill-row .who {
+  font-weight: 650;
+}
+.bill-row .amount > small {
+  font-size: 11.5px;
+}
+.bill-status {
+  font-size: 12px;
+  font-weight: 640;
+  border-radius: 7px;
+  padding: 5px 9px;
+  background: color-mix(in srgb, currentColor 11%, transparent);
+  max-width: 30%;
+  overflow-wrap: anywhere;
+}
+.bill-filters {
+  flex-wrap: wrap;
+}
+.bill-filters button {
+  flex: none;
+}
+.receipt-heading {
+  padding-bottom: 14px;
+  border-bottom: 1px dashed var(--border);
+}
+.receipt-heading h3 {
+  font-size: 21px;
+  margin: 0 0 4px;
+  letter-spacing: -0.025em;
+}
+.receipt-heading .bill-status {
+  flex: none;
+}
+.receipt .pair {
+  padding: 10px 0;
+}
+.receipt .pair > span {
+  flex: none;
+}
+.receipt-items {
+  list-style: none;
+  padding: 6px 0;
+  margin: 0;
+  border-top: 1px solid var(--border);
+}
+.receipt-items li {
+  padding: 7px 0;
+  break-inside: avoid;
+}
+.receipt-items li > span:first-child {
+  overflow-wrap: anywhere;
+}
+.receipt-items li > span:first-child > small {
+  display: block;
+  color: var(--muted);
+  margin-top: 4px;
+}
+.receipt-items li > .money {
+  flex: none;
+}
+.receipt-total {
+  border-block: 1px dashed var(--border);
+  font-size: 16px;
+  margin-bottom: 4px;
+}
+.receipt-total .pair > span {
+  color: var(--ink);
+  font-weight: 660;
+}
+.receipt-total .money {
+  font: 600 24px Outfit;
+  letter-spacing: -0.025em;
+}
+.receipt-reference {
+  text-align: center;
+  border-top: 1px dashed var(--border);
+  margin-top: 5px;
+  padding-top: 13px;
+  font-size: 12px;
+}
+@media (max-width: 1100px) {
+  .bill-preview .bill-symbol {
+    display: none;
+  }
+  .bill-preview .bill-row {
+    gap: 8px;
+  }
+  .bill-row .amount {
+    min-width: 0;
+  }
+}
+@media (max-width: 880px) {
+  .bill-preview {
+    grid-template-columns: minmax(0, 1fr);
+    margin-top: 2px;
+  }
+  .bill-preview .bill-symbol {
+    display: grid;
+  }
+  .bill-preview .bill-row {
+    padding-block: 11px;
+  }
+  .bill-preview .bill-row + .bill-row {
+    border-top: 1px solid var(--border);
+  }
+  .bill-preview .bill-row + .bill-row::before {
+    display: none;
+  }
+  .bill-preview .bill-row:last-child {
+    padding-bottom: 2px;
+  }
+}
+@media (max-width: 540px) {
+  .bill-row,
+  .bill-preview .bill-row {
+    gap: 8px;
+  }
+  .bill-row > .icon {
+    display: none;
+  }
+  .bill-symbol {
+    width: 32px;
+    height: 35px;
+    border-radius: 9px;
+  }
+  .bill-status {
+    font-size: 11px;
+    padding: 4px 7px;
+  }
+  .bill-row .amount {
+    font-size: 13.5px;
+  }
+  .bill-row .amount > small {
+    font-size: 10.5px;
+  }
+  .bill-filters {
+    gap: 5px;
+  }
+  .bill-filters button {
+    font-size: 12px;
+    padding-inline: 9px;
+    min-height: 34px;
+  }
+  .receipt-total .money {
+    font-size: 20px;
+  }
+  .receipt .pair {
+    font-size: 13px;
+  }
+  .receipt-total .pair {
+    font-size: 14px;
+    flex-wrap: wrap;
+  }
+  .receipt .pair > span {
+    flex: 0 1 auto;
+  }
+  .receipt-items li {
+    font-size: 13px;
+  }
+}
+@media (max-width: 380px) {
+  .bill-row .bill-symbol,
+  .bill-preview .bill-symbol {
+    display: none;
+  }
+  .bill-filters button {
+    font-size: 11.5px;
+    padding-inline: 7px;
+  }
+}
+@media print {
+  .sprint-intro {
+    display: none;
+  }
+  .receipt {
+    --border: #aaa;
+  }
+  .receipt-heading,
+  .receipt-total {
+    break-inside: avoid;
+  }
+}

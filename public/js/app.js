@@ -1,3 +1,4 @@
+import { billFilters, billRow, matchesBill, receipt } from "./bills.js";
 import { tools, scanButton } from "./scan-tools.js";
 import { DAY, dayKey, history, summary, toPaisa } from "./ledger.js";
 import {
@@ -339,6 +340,26 @@ function khata() {
         '%"></i></div>')
   );
 }
+function renderBill(t) {
+  return billRow(t, stats.indices.get(t), isReversed(t), money);
+}
+function recentBills() {
+  const recent = [];
+  for (const t of db.entries) {
+    if (t.bill) recent.push(renderBill(t));
+    if (recent.length === 2) break;
+  }
+  return `<section class="card recent-bills">
+    ${title("Recent bills", go("bills", "All bills"))}
+    ${
+      recent.length
+        ? '<div class="bill-preview">' + recent.join("") + "</div>"
+        : '<div class="first-bill"><p>No sales recorded yet.</p>' +
+          primary("bill", "New bill") +
+          "</div>"
+    }
+  </section>`;
+}
 function dashboard() {
   return (
     '<div class="grid">' +
@@ -347,6 +368,7 @@ function dashboard() {
     title("Khata summary", tool("reports", "arrow-up-right", "View reports")) +
     khata() +
     "</section>" +
+    recentBills() +
     card("Recent transactions", recent(), go("cash", "View all")) +
     card(
       "Overdue",
@@ -393,12 +415,22 @@ function lists() {
             (filter === "Overdue" && stats.overdue.includes(p))),
       )
       .map((p) => partyRow(p));
-  } else if (page === "cash" || page === "bills") {
+  } else if (page === "bills") {
+    rows = db.entries
+      .filter((t) => t.bill && matchesBill(t, q, filter, isReversed(t)))
+      .map(renderBill);
+    if (!rows.length)
+      return empty(
+        q || filter !== "All"
+          ? "No matching bills"
+          : "Your first sale will appear here.",
+        "receipt-text",
+      );
+  } else if (page === "cash") {
     rows = db.entries
       .filter(
         (t) =>
           match(t.name + " " + t.note + " " + (t.description || ""), q) &&
-          (page !== "bills" || t.bill) &&
           (filter === "All" ||
             (filter === "Cash in" && t.cash > 0) ||
             (filter === "Cash out" && t.cash < 0) ||
@@ -459,11 +491,12 @@ function listPage() {
     ];
     tabs = ["All", "Cash in", "Cash out", "Credit"];
   } else if (page === "bills") {
-    label = "Sales history";
+    label = "Bill history";
+    tabs = billFilters;
     control = primary("bill", "New bill");
     const bills = db.entries.filter((t) => t.bill && !isReversed(t));
     metrics = [
-      ["Bills", bills.length],
+      ["Active bills", bills.length],
       ["Cash sales", money(bills.reduce((n, t) => n + t.cash, 0)), "good"],
       ["Credit sales", money(bills.reduce((n, t) => n + t.delta, 0)), "accent"],
     ];
@@ -483,7 +516,11 @@ function listPage() {
   const search =
     '<label class="find">' +
     icon("search", 18) +
-    '<input type="search" aria-label="Search list" id="listSearch" placeholder="Search…" value="' +
+    '<input type="search" id="listSearch" placeholder="Search…" ' +
+    (page === "bills"
+      ? 'aria-label="Search by bill, customer or item" '
+      : 'aria-label="Search list" ') +
+    'value="' +
     esc(query) +
     '"></label>';
   const chips = tabs
@@ -494,7 +531,9 @@ function listPage() {
     counts(metrics) +
     card(
       label,
-      '<div class="filters">' +
+      '<div class="filters' +
+        (page === "bills" ? " bill-filters" : "") +
+        '">' +
         chips +
         '</div><div id="rows">' +
         lists() +
@@ -1032,25 +1071,21 @@ function billTotal() {
 }
 function details(i) {
   const t = db.entries[i];
-  show(
-    t.note,
-    '<div class="big">' +
+  const reversed = isReversed(t);
+  const number = db.entries.length - i;
+  const content = t.bill
+    ? receipt(t, db.name, number, reversed, money)
+    : '<div class="big">' +
       money(
-        t.bill || (t.reverses && t.method === "Split")
+        t.reverses && t.method === "Split"
           ? t.cash + t.delta
           : t.cash || t.delta,
       ) +
       "</div>" +
-      pair(
-        "Entry",
-        "#" + (db.entries.length - i) + (isReversed(t) ? " · Reversed" : ""),
-      ) +
+      pair("Entry", "#" + number + (reversed ? " · Reversed" : "")) +
       pair("Business", esc(db.name)) +
       pair("Account", esc(t.name)) +
       pair("Payment", esc(t.method)) +
-      (t.bill
-        ? pair("Paid", money(t.cash)) + pair("Credit", money(t.delta))
-        : "") +
       (t.reverses
         ? pair("Cash adjustment", money(t.cash, true)) +
           pair("Khata adjustment", money(t.delta, true))
@@ -1059,12 +1094,17 @@ function details(i) {
       (t.description ? pair("Note", esc(t.description)) : "") +
       (t.lines || [])
         .map((x) => pair(x.name + " × " + x.qty, money(x.price * x.qty)))
-        .join("") +
+        .join("");
+  show(
+    t.bill ? "Bill #" + t.bill : t.note,
+    content +
       (t.party != null ? go("party:" + t.party, "Open account") : "") +
-      go("print", "Print / Save PDF") +
+      (t.bill
+        ? primary("print", "Print / Save PDF", "receipt-text")
+        : go("print", "Print / Save PDF")) +
       (t.reverses
         ? go("entry:" + (db.entries.length - t.reverses), "View original entry")
-        : isReversed(t)
+        : reversed
           ? ""
           : go("reverse:" + i, "Reverse entry")),
   );

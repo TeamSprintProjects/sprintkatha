@@ -22,12 +22,12 @@
   --hover: #252838;
   --good: #5fdfba;
   --bad: #ff8994;
-  --side: 100px;
-  --radius: 20px;
-  --top: 74px;
-  --px: clamp(26px, 4vw, 70px);
+  --side: 84px;
+  --radius: 18px;
+  --top: 60px;
+  --px: clamp(24px, 3.6vw, 63px);
   --right: max(88px, var(--px));
-  --gap: clamp(16px, 1.6vw, 28px);
+  --gap: clamp(14px, 1.44vw, 25px);
   --safe: env(safe-area-inset-bottom, 0px);
 }
 * {
@@ -108,13 +108,13 @@ h3 {
   line-height: 1.22;
 }
 h1 {
-  font-size: 34px;
+  font-size: 31px;
   font-weight: 570;
   letter-spacing: -0.025em;
   overflow-wrap: anywhere;
 }
 h2 {
-  font-size: 19px;
+  font-size: 17.5px;
   font-weight: 550;
   letter-spacing: -0.015em;
   overflow-wrap: anywhere;
@@ -225,9 +225,13 @@ aside {
   flex-direction: column;
   overflow: auto;
   scrollbar-width: none;
-  padding: 0 10px 15px;
+  padding: 0 6px 10px;
   background: var(--bg);
   border-right: 1px solid var(--border);
+}
+.mark img {
+  width: 25px;
+  height: auto;
 }
 .mark {
   min-height: var(--top);
@@ -237,20 +241,34 @@ aside nav,
 footer {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
 }
 aside nav {
-  margin-top: 12px;
+  margin-top: 8px;
 }
 nav button,
 footer button {
   border-radius: 11px;
   color: var(--muted);
-  padding: 11px 0;
+  padding: 8px 0;
   flex-direction: column;
-  gap: 6px;
-  font-weight: 510;
-  font-size: 11.5px;
+  gap: 4px;
+  font-weight: 540;
+  font-size: 11px;
+}
+aside .icon {
+  width: 19px;
+  height: 19px;
+}
+@media (max-height: 680px) {
+  aside nav,
+  aside footer {
+    gap: 2px;
+  }
+  aside nav button,
+  aside footer button {
+    padding-block: 6px;
+  }
 }
 aside nav button:hover,
 footer button:hover,
@@ -266,13 +284,13 @@ aside [aria-current] {
 }
 footer {
   margin-top: auto;
-  padding-top: 20px;
+  padding-top: 10px;
 }
 .profile {
   border-top: 1px solid var(--border);
   border-radius: 0;
-  padding-top: 17px;
-  margin-top: 8px;
+  padding-block: 10px 0;
+  margin-top: 4px;
 }
 .shell {
   margin-left: var(--side);
@@ -283,7 +301,7 @@ header {
   border-bottom: 1px solid var(--border);
   display: flex;
   align-items: center;
-  gap: 22px;
+  gap: 18px;
   padding: 0 var(--right) 0 var(--px);
   position: sticky;
   top: 0;
@@ -292,7 +310,7 @@ header {
 .brand {
   flex: none;
   white-space: nowrap;
-  font: 605 23px Outfit;
+  font: 605 21px Outfit;
   letter-spacing: -0.8px;
 }
 .brand img,
@@ -302,9 +320,10 @@ header {
 }
 .switch {
   font-weight: 650;
-  gap: 10px;
+  font-size: 13px;
+  gap: 8px;
   white-space: nowrap;
-  padding-left: 22px;
+  padding-left: 18px;
   border-left: 1px solid var(--border);
 }
 .switch:hover,
@@ -321,8 +340,8 @@ header {
 .store {
   background: var(--tint);
   color: var(--primary);
-  width: 35px;
-  height: 35px;
+  width: 31px;
+  height: 31px;
   display: grid;
   place-items: center;
 }
@@ -342,6 +361,8 @@ header {
 }
 .search {
   margin-left: auto;
+  height: 36px;
+  font-size: 12.5px;
   width: clamp(220px, 24vw, 400px);
 }
 .search:hover,
@@ -355,9 +376,17 @@ kbd {
   padding: 3px 6px;
   border-radius: 5px;
 }
+header .tool {
+  width: 36px;
+  height: 36px;
+}
+header .tool .icon {
+  width: 18px;
+  height: 18px;
+}
 .tools {
   display: flex;
-  gap: 8px;
+  gap: 5px;
   align-items: center;
   padding-left: 18px;
   position: relative;
@@ -424,7 +453,7 @@ kbd {
 main {
   max-width: 1620px;
   margin: auto;
-  padding: 30px var(--right) 40px var(--px);
+  padding: 26px var(--right) 36px var(--px);
 }
 .heading,
 .section,
@@ -441,7 +470,7 @@ main {
   gap: 10px;
 }
 .heading {
-  margin-bottom: 21px;
+  margin-bottom: 18px;
 }
 .name {
   gap: 12px;
@@ -504,10 +533,10 @@ main {
   justify-content: space-between;
   flex-direction: column;
   background: linear-gradient(120deg, #ffffff44, transparent), var(--plate);
-  padding: 14px 17px;
-  height: clamp(105px, 7.8vw, 127px);
+  padding: 12px 15px;
+  height: clamp(94px, 7vw, 114px);
   border-radius: 15px;
-  font: 540 17px Outfit;
+  font: 540 15.5px Outfit;
   letter-spacing: -0.45px;
   isolation: isolate;
   overflow: hidden;
@@ -534,7 +563,7 @@ main {
   background: var(--surface);
   border-radius: var(--radius);
   border: 1px solid var(--border);
-  padding: 21px 24px;
+  padding: 19px 21px;
 }
 .grid {
   display: grid;
@@ -552,7 +581,7 @@ main {
 }
 .fig > .money,
 .big {
-  font-size: 34px;
+  font-size: 31px;
   letter-spacing: -0.045em;
   font-weight: 650;
 }
@@ -588,7 +617,7 @@ main {
   font-size: 12.5px;
 }
 .plot {
-  height: 143px;
+  height: 128px;
   flex: auto;
   position: relative;
   margin-top: 7px;
@@ -677,7 +706,7 @@ main {
   width: 100%;
   justify-content: flex-start;
   gap: 12px;
-  padding: 13px 0;
+  padding: 11.5px 0;
   position: relative;
 }
 .row + .row:not(.sumrow),
@@ -734,13 +763,13 @@ button.row:hover {
   color: var(--muted);
 }
 .sumrow > .money {
-  font-size: 20px;
+  font-size: 18px;
 }
 .sumrow .who {
   font-weight: 520;
 }
 .sumrow {
-  padding: 12px 0;
+  padding: 10px 0;
 }
 .primary,
 .secondary,
@@ -845,7 +874,7 @@ button.row:hover {
 }
 .notice,
 .warning {
-  padding: 14px 16px;
+  padding: 13px 14px;
   background: var(--bg);
   border-radius: 11px;
   font-size: 13px;
@@ -1018,7 +1047,7 @@ dialog p {
 /* Small desktop, tablet and mobile navigation */
 @media (max-width: 1220px) {
   .card {
-    padding: 18px;
+    padding: 16px;
   }
   .method {
     display: none;
@@ -1027,7 +1056,7 @@ dialog p {
     grid-template-columns: 1.48fr minmax(318px, 1fr);
   }
   .shortcut {
-    font-size: 16px;
+    font-size: 15px;
     padding: 12px;
   }
   .links {
@@ -1046,10 +1075,10 @@ dialog p {
 }
 @media (max-width: 1110px) {
   :root {
-    --px: 24px;
-    --side: 84px;
+    --px: 22px;
+    --side: 76px;
     --right: 74px;
-    --top: 66px;
+    --top: 56px;
   }
   .fab {
     width: 50px;
@@ -1067,8 +1096,7 @@ dialog p {
   }
   aside nav button,
   footer button {
-    font-size: 11px;
-    padding: 10px 0;
+    font-size: 10.5px;
   }
   .shortcut img {
     width: 48%;
@@ -1100,7 +1128,7 @@ dialog p {
   }
   .shortcut {
     font-size: 15px;
-    height: 104px;
+    height: 92px;
   }
   .shortcut img {
     max-height: 66%;
@@ -1157,9 +1185,9 @@ dialog p {
     --side: 0px;
     --px: clamp(15px, 4.6vw, 26px);
     --right: var(--px);
-    --top: 61px;
-    --gap: 15px;
-    --radius: 15px;
+    --top: 54px;
+    --gap: 13.5px;
+    --radius: 14px;
   }
   aside,
   .search,
@@ -1173,13 +1201,13 @@ dialog p {
   .brand {
     display: flex;
     gap: 6px;
-    letter-spacing: -0.75px;
-    font-size: 18px;
+    letter-spacing: -0.65px;
+    font-size: 16.5px;
   }
   .brand img {
     display: block;
-    width: 21px;
-    height: 28px;
+    width: 19px;
+    height: 25px;
   }
   .switch {
     border: 0;
@@ -1210,7 +1238,7 @@ dialog p {
     display: flex;
   }
   main {
-    padding-top: 20px;
+    padding-top: 17px;
     padding-bottom: calc(96px + var(--safe));
   }
   .bottom {
@@ -1264,7 +1292,7 @@ dialog p {
     flex-wrap: wrap;
   }
   h1 {
-    font-size: 25px;
+    font-size: 23px;
   }
   .name {
     gap: 9px;
@@ -1294,7 +1322,7 @@ dialog p {
     margin-top: 8px;
   }
   .shortcut {
-    height: 98px;
+    height: 88px;
     font-size: 14px;
     padding: 9px;
   }
@@ -1305,7 +1333,7 @@ dialog p {
     grid-template-columns: 1.18fr 1fr;
   }
   .row {
-    padding: 12px 0;
+    padding: 10.5px 0;
   }
   .amount {
     font-size: 14px;
@@ -1321,7 +1349,7 @@ dialog p {
 @media (max-width: 700px) {
   .grid {
     grid-template-columns: 100%;
-    gap: 16px;
+    gap: 14px;
   }
   .links {
     grid-template-columns: repeat(6, 1fr);
@@ -1329,18 +1357,18 @@ dialog p {
   }
   .shortcut {
     grid-column: span 2;
-    height: 85px;
+    height: 77px;
     font-size: 14px;
-    padding: 10px 11px;
+    padding: 9px 10px;
     border-radius: 13px;
   }
   .shortcut:nth-child(n + 4) {
     grid-column: span 3;
-    height: 68px;
+    height: 61px;
   }
   .shortcut img {
-    width: 57px;
-    height: 57px;
+    width: 51px;
+    height: 51px;
     right: 2px;
     max-height: none;
   }
@@ -1351,10 +1379,10 @@ dialog p {
     height: 90%;
   }
   .card {
-    padding: 14px 16px;
+    padding: 13px 14px;
   }
   .trend {
-    padding: 13px 16px;
+    padding: 12px 14px;
   }
   .section {
     min-height: 26px;
@@ -1371,10 +1399,10 @@ dialog p {
     font-size: 11px;
   }
   .fig > .money {
-    font-size: 28px;
+    font-size: 25px;
   }
   .plot {
-    height: 107px;
+    height: 96px;
   }
   .ticks {
     font-size: 10px;
@@ -1405,7 +1433,7 @@ dialog p {
     gap: 10px;
   }
   .counts .card {
-    padding: 14px;
+    padding: 12px;
   }
   .counts p {
     font-size: 12px;

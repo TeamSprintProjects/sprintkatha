@@ -1,10 +1,10 @@
 /* Business card preview */
 .setup-shell .welcome-bar {
-  min-height: clamp(60px, 10svh, 96px);
+  min-height: clamp(54px, 9svh, 82px);
 }
 .setup {
   width: 100%;
-  max-width: 496px;
+  max-width: 458px;
   margin: auto;
   padding: clamp(8px, 2vh, 32px) 0 calc(clamp(24px, 7vh, 90px) + var(--safe));
 }
@@ -41,8 +41,8 @@
   flex-direction: column;
   justify-content: space-between;
   gap: 16px;
-  min-height: 258px;
-  padding: 24px 28px;
+  min-height: 236px;
+  padding: 21px 24px;
   border-radius: 24px;
   color: white;
   background:
@@ -143,8 +143,8 @@
   border-radius: 22px;
 }
 .setup-form {
-  padding: 24px 26px;
-  margin-top: 22px;
+  padding: 21px 23px;
+  margin-top: 20px;
 }
 .progress-head {
   font-size: 13px;
