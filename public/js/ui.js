@@ -7,6 +7,8 @@ export const btn = (action, content, cls = "", hint = "") =>
   `<button type="button" data-action="${action}" class="${cls}" ${hint ? 'title="' + esc(hint) + '" aria-label="' + esc(hint) + '"' : ""}>${content}</button>`;
 export const tool = (action, symbol, hint, cls = "") =>
   btn(action, icon(symbol), "tool " + cls, hint);
+export const themeButton = () =>
+  `<button type="button" class="tool theme-switch" aria-label="Toggle light and dark mode" title="Toggle light and dark mode">${icon("sun", 19)}${icon("moon", 19)}</button>`;
 export const go = (action, label) =>
   btn(action, label + icon("arrow-up-right", 16), "link");
 export const tile = (symbol, col) =>
@@ -80,7 +82,7 @@ function shell(db) {
  ${btn("home", brand + "Sprint Katha", "brand")}
  ${btn("switch", '<span class="store">' + icon("store", 18) + "</span><span>Switch business</span>" + icon("chevron-down", 15), "switch", "Switch business")}
  ${btn("search", icon("search", 18) + "<span>Search anything…</span><kbd>Ctrl K</kbd>", "search", "Search")}
- <div class="tools">${tool("calc", "calculator", "Calculator")}${tool("hide", "eye", "Hide balances")}${tool("alerts", "bell", "Notifications")}${tool("search", "search", "Search", "mobile")}</div>
+ <div class="tools">${themeButton()}${tool("calc", "calculator", "Calculator")}${tool("hide", "eye", "Hide balances")}${tool("alerts", "bell", "Notifications")}${tool("search", "search", "Search", "mobile")}</div>
  </header>
  <main id="main" tabindex="-1"><p class="warning" hidden>Storage unavailable. Changes will be lost when this tab closes.</p>
   <div id="home-intro" hidden>${heading(db, "home")}${quickLinks()}</div>
@@ -170,7 +172,7 @@ export function graph(series, hide) {
   return `<div class="plot">
  <div class="curve" id="curve" tabindex="0" role="slider" aria-label="Cash in hand by day" aria-valuemin="1" aria-valuemax="${series.length}" aria-valuenow="${series.length}">
  <svg preserveAspectRatio="none" viewBox="0 0 600 146" aria-hidden="true"><defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#a18aff" stop-opacity=".43"/><stop offset="1" stop-color="#9976ef" stop-opacity="0"/></linearGradient></defs>
- ${[20, 68, 116].map((y) => '<path d="M0 ' + y + 'h600" stroke="#ffffff20" stroke-dasharray="3 5"/>').join("")}<path d="${d}V146H0Z" fill="url(#shade)"/><path d="${d}" stroke="#b69aff" stroke-width="3" vector-effect="non-scaling-stroke" fill="none"/></svg>
+ ${[20, 68, 116].map((y) => '<path d="M0 ' + y + 'h600" class="grid-line" stroke="#ffffff20" stroke-dasharray="3 5"/>').join("")}<path d="${d}V146H0Z" fill="url(#shade)"/><path d="${d}" class="trend-line" pathLength="1" stroke="#b69aff" stroke-width="3" vector-effect="non-scaling-stroke" fill="none"/></svg>
  <b style="top:${(last * 100) / 146}%"></b><output></output></div>
  <div class="ticks">${Array.from({ length: 7 }, (_, i) => "<span>" + (i === 6 ? "Today" : shortDate(series[Math.round((i * (series.length - 1)) / 6)].time)) + "</span>").join("")}</div></div>`;
 }

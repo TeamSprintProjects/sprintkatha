@@ -14,9 +14,15 @@ Open http://localhost:3000/ in a modern browser. Run `npm test` with Node.js 20+
 
 ## Welcome screen
 
-Choose **Continue as guest** to open the dashboard. Google, phone and verification screens are visual previews only. They do not create sessions, contact identity providers or send codes. Direct dashboard links remain accessible. Use **Settings → Welcome screen** to return.
+Choose **Continue as guest** to preview a Sprint business card, or **Skip setup** on that screen to go directly to the demo dashboard. The seven steps update the card as you type. The fields and the optional logo preview stay in the page until you leave. The preview does not create a ledger. Reopen it under **Settings → Business setup**.
+
+Use the sun or moon button to change themes. The browser remembers this preference. The intro and dashboard animations respect reduced motion settings.
+
+Google, phone and verification screens are visual previews only. They do not create sessions, contact identity providers or send codes. Direct dashboard links remain accessible. Use **Settings → Welcome screen** to return.
 
 **How it works**, **Terms & conditions** and **Privacy policy** describe this local preview. Review the copy and update it before introducing accounts or server storage.
+
+The **About** page introduces Team Sprint. The profiles and portraits come from [Muhammad Idrees](https://midrees.pages.dev/) and [Ashraf Ali](https://ashrafali.pages.dev/).
 
 ## Try it
 

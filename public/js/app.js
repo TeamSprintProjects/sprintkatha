@@ -455,7 +455,7 @@ function otherPage() {
           "secondary",
         ),
     ) +
-    '</div><div class="settings-links"><a href="#login">Welcome screen</a><a href="#about">How it works</a><a href="#terms">Terms &amp; conditions</a><a href="#privacy">Privacy policy</a></div>'
+    '</div><div class="settings-links"><a href="#login">Welcome screen</a><a href="#setup">Business setup</a><a href="#guide">How it works</a><a href="#about">About Team Sprint</a><a href="#terms">Terms &amp; conditions</a><a href="#privacy">Privacy policy</a></div>'
   );
 }
 function clock() {

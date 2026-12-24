@@ -1,7 +1,8 @@
-import { icon, menu } from "./ui.js";
+import { icon, menu, themeButton } from "./ui.js";
+import { mountSetup } from "./setup.js";
 
-// These views only demonstrate the sign-in screens. Guest access is a link
-// to the existing local dashboard. No identity or session is created here.
+// These views only demonstrate the sign-in screens. Guest access starts with a
+// business card preview. No identity or session is created here.
 const welcome = document.querySelector("#welcome");
 const root = document.querySelector("#root");
 const google = `<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24">
@@ -9,7 +10,7 @@ const google = `<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 2
 <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.56-2.76c-.98.66-2.23 1.06-3.72 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z"/>
 <path fill="#FBBC05" d="M5.84 14.1a6.61 6.61 0 0 1 0-4.2V7.05H2.18a11.01 11.01 0 0 0 0 9.9l3.66-2.85Z"/>
 <path fill="#EA4335" d="M12 5.36c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.55 10.55 0 0 0 12 1a11 11 0 0 0-9.82 6.05L5.84 9.9A6.57 6.57 0 0 1 12 5.36Z"/></svg>`;
-const guest = `<a class="choice guest" href="#home">${icon("user", 21)}Continue as guest${icon("arrow-right", 18)}</a>`;
+const guest = `<a class="choice guest" href="#setup">${icon("user", 21)}Continue as guest${icon("arrow-right", 18)}</a>`;
 const choices = `
 <h1>Welcome</h1>
 <p class="subtitle">Choose how to continue to Sprint Katha.</p>
@@ -39,7 +40,7 @@ const screens = {
  ${guest}`,
 };
 const info = {
-  about: {
+  guide: {
     title: "How it works",
     icon: "book-open-text",
     intro:
@@ -48,7 +49,7 @@ const info = {
       [
         "store",
         "Choose a business",
-        "Continue as a guest and explore Iqbal Traders or City Mart. Select the shop icon and choose New business to keep your own entries separate.",
+        "Choose Continue as guest to preview your business card. You can skip setup to explore a sample shop. To create a local ledger, select the shop icon on the dashboard and choose New business.",
       ],
       [
         "user-round-plus",
@@ -109,7 +110,7 @@ const info = {
       [
         "smartphone",
         "Sign-in previews",
-        "The Google screen does not connect to Google. The phone screen does not send or save the number you type. The app does not issue or check verification codes.",
+        "The Google screen does not connect to Google. The phone screen does not send or save the number you type. The app does not issue or check verification codes. Business setup details and logo previews stay in the page until you leave it. They are not uploaded or saved.",
       ],
       [
         "shield",
@@ -132,8 +133,8 @@ const back = (label, href = "login") =>
   `<a class="back" href="#${href}">${icon("arrow-left", 17)}${label}</a>`;
 
 function landing() {
-  return `<div class="welcome-shell">
- <div class="welcome-bar">${brand}<a class="guide" href="#about">${icon("circle-help", 17)}How it works</a></div>
+  return `<div class="welcome-shell landing">
+ <div class="welcome-bar">${brand}<div class="top-actions">${themeButton()}<a class="guide" href="#guide">${icon("circle-help", 17)}How it works</a></div></div>
  <main class="welcome-main">
  <div class="story">
  <div class="shop-art" aria-hidden="true">
@@ -145,23 +146,61 @@ function landing() {
  </div>
  <section class="signin" aria-label="Sign-in options"></section>
  </main>
- <div class="welcome-footer"><span>Made by <strong>Team Sprint</strong></span><div>${policyLinks}</div></div>
+ <div class="welcome-footer"><span>Made by <strong>Team Sprint</strong></span><div><a href="#about">About</a>${policyLinks}</div></div>
  </div>`;
 }
 function information(id) {
   const page = info[id];
   return `<div class="welcome-shell reading">
- <div class="welcome-bar">${brand}${back("Back to sign in")}</div>
+ <div class="welcome-bar">${brand}<div class="top-actions">${themeButton()}${back("Back to sign in")}</div></div>
  <main class="info-page"><div class="info-heading"><span>${icon(page.icon, 26)}</span>
  <h1>${page.title}</h1></div><p class="intro">${page.intro}</p>
  <div class="info-sections">${page.sections.map(([symbol, label, text]) => `<section><span>${icon(symbol, 21)}</span><div><h2>${label}</h2><p>${text}</p></div></section>`).join("")}</div>
- <div class="info-links">${id === "about" ? guest : '<a class="guide" href="#about">How it works' + icon("arrow-right", 17) + "</a>"}
+ <div class="info-links">${id === "guide" ? guest : '<a class="guide" href="#guide">How it works' + icon("arrow-right", 17) + "</a>"}
  <div>${policyLinks}</div></div></main>
  </div>`;
 }
 
+function aboutTeam(backTo) {
+  const profiles = [
+    {
+      name: "Muhammad Idrees",
+      site: "midrees.pages.dev",
+      image: "idrees_4669a731.jpeg",
+      role: "Software developer",
+      bio: "Muhammad studies computer science at Abdul Wali Khan University Mardan. He develops web applications and explores cybersecurity.",
+    },
+    {
+      name: "Ashraf Ali",
+      site: "ashrafali.pages.dev",
+      image: "ashraf-ali.webp",
+      role: "Web development & IT support",
+      bio: "Based in Mardan, Ashraf builds websites, assembles desktop PCs and troubleshoots Windows and Linux systems.",
+    },
+  ];
+  return `<div class="welcome-shell">
+  <div class="welcome-bar">${brand}<div class="top-actions">${themeButton()}${back("Back", backTo)}</div></div>
+  <main class="team-page">
+   <h1>Meet <span>Team Sprint</span></h1>
+   <p>Muhammad Idrees and Ashraf Ali work together as Team Sprint. They built Sprint Katha to help small businesses track sales, stock and udhaar.</p>
+   <div class="team-grid">${profiles
+     .map(
+       (
+         p,
+       ) => `<article><img src="assets/${p.image}" width="108" height="108" alt="${p.name}">
+    <h2>${p.name}</h2><strong>${p.role}</strong><p>${p.bio}</p>
+    <a href="https://${p.site}/" target="_blank" rel="noopener noreferrer">${p.site}${icon("arrow-up-right", 17)}</a>
+    </article>`,
+     )
+     .join("")}</div>
+   <div class="info-links"><a href="#guide">How it works</a><div>${policyLinks}</div></div>
+  </main></div>`;
+}
+let currentPage;
 function display() {
   const id = location.hash.slice(1);
+  const previousPage = currentPage;
+  currentPage = id;
   const dashboard = menu.some(([name]) => name === id);
   root.hidden = !dashboard;
   welcome.hidden = dashboard;
@@ -176,7 +215,13 @@ function display() {
   }
   document.querySelector("#modal").close();
   document.querySelector("#toast").textContent = "";
-  if (Object.hasOwn(info, id)) {
+  if (id === "setup") {
+    mountSetup(welcome, brand);
+  } else if (id === "about") {
+    welcome.innerHTML = aboutTeam(
+      previousPage === "settings" ? "settings" : "login",
+    );
+  } else if (Object.hasOwn(info, id)) {
     welcome.innerHTML = information(id);
   } else {
     if (!welcome.querySelector(".signin")) welcome.innerHTML = landing();
@@ -195,3 +240,28 @@ function display() {
 }
 window.addEventListener("hashchange", display);
 display();
+
+// A short, dismissible brand reveal on direct visits to the welcome screen.
+if (
+  (!location.hash || location.hash === "#login") &&
+  !matchMedia("(prefers-reduced-motion: reduce)").matches
+) {
+  const intro = document.createElement("div");
+  intro.className = "sprint-intro";
+  intro.setAttribute("aria-hidden", "true");
+  intro.innerHTML = `<div class="intro-mark"><i></i><i></i><img width="76" height="90" src="assets/sprint.svg" alt=""></div>
+ <strong>Sprint Katha</strong><span>By Team Sprint</span>`;
+  const dismiss = () => {
+    intro.remove();
+    window.removeEventListener("keydown", dismiss);
+    window.removeEventListener("hashchange", dismiss);
+  };
+  intro.addEventListener("click", dismiss);
+  intro.addEventListener("animationend", (e) => {
+    if (e.target === intro) dismiss();
+  });
+  window.addEventListener("keydown", dismiss);
+  window.addEventListener("hashchange", dismiss);
+  document.body.append(intro);
+  setTimeout(dismiss, 1900);
+}
