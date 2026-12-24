@@ -1,3 +1,4 @@
+import { prepareTeam } from "./team.js";
 import { change, createShop, restore } from "../public/js/commands.js";
 import { newBusiness } from "../public/js/ledger.js";
 
@@ -131,7 +132,14 @@ export async function snapshot(db, sql, user, id, revision) {
   return { ...result, shop };
 }
 
-export async function execute(db, sql, user, input, record) {
+export async function execute(
+  db,
+  sql,
+  user,
+  input,
+  record,
+  { p, log, now, sessionHash },
+) {
   const { action, data, revision } = input;
   const creating = action === "create" || action === "import";
   const id = creating ? crypto.randomUUID() : input.shop;
@@ -141,8 +149,14 @@ export async function execute(db, sql, user, input, record) {
     const shop = validate(() =>
       action === "create" ? createShop(data) : restore(data.file, data.name),
     );
+    log.add("business", id, null, {
+      name: shop.name,
+      opening: shop.opening,
+      owner: shop.owner,
+    });
     await db.batch([
       ...insertShop(sql, user.id, id, shop),
+      ...log.statements(sql, id, 0),
       record(
         id,
         0,
@@ -151,27 +165,105 @@ export async function execute(db, sql, user, input, record) {
     ]);
     return snapshot(db, sql, user, id, -1);
   }
-  const result = await snapshot(db, sql, user, id, -1),
+  // This owner-shaped snapshot is internal. Only an actual owner on the
+  // original route can receive it. All team writes return a receipt.
+  const result = await snapshot(
+      db,
+      sql,
+      { id: p.owner_id, email: user.email },
+      id,
+      -1,
+    ),
     shop = result.shop;
   if (revision !== shop.revision) throw stale();
   const before = Object.fromEntries(
     kinds.map((k) => [k, shop[k].map((x) => JSON.stringify(x))]),
   );
-  validate(() => change(shop, action, data));
+  const business = ({ name, owner, opening, profile }) => ({
+    name,
+    owner,
+    opening,
+    ...profile,
+  });
+  const prior = business(shop);
+  const officeIndex = shop.office?.length || 0;
+  const previousReceipt =
+    action === "attachment" && data.kind === "entries"
+      ? shop.receipts?.[data.id]
+      : null;
+  const catalog = shop.catalogLink;
+  const plan = await prepareTeam({
+    sql,
+    user,
+    p,
+    shop,
+    action,
+    data,
+    log,
+    now,
+  });
+  if (plan.command) validate(() => change(shop, plan.command, plan.fields));
+  log.add("business", id, prior, business(shop));
+  if (action === "office") {
+    const {
+      kind,
+      id: position,
+      time,
+      party,
+      product,
+      employee,
+      amount,
+      date,
+      status,
+      parent,
+    } = shop.office[officeIndex];
+    const record = shop.office[officeIndex];
+    const movement = ["relocate", "dispatch"].includes(kind)
+      ? { from: record.from, to: record.to, qty: record.qty }
+      : {};
+    log.add("office", position, null, {
+      kind,
+      time,
+      party,
+      product,
+      employee,
+      amount,
+      date,
+      status,
+      parent,
+      ...movement,
+    });
+  }
+  if (action === "attachment" && data.kind === "entries")
+    log.add(
+      "receipt",
+      data.id,
+      { file: previousReceipt },
+      { file: shop.receipts?.[data.id] },
+    );
+  if (action === "catalogLink")
+    log.add("catalog", id, catalog, shop.catalogLink);
   // A concurrent write fails the fresh_revision CHECK. D1 rolls back the
   // entire batch (including every stock deduction) on any constraint error.
   const writes = [
     sql(
       `UPDATE shops SET name=?,name_key=?,owner=?,
-    revision=CASE WHEN revision=? THEN revision+1 ELSE -1 END WHERE id=? AND owner_id=?`,
+    revision=CASE WHEN revision=? AND EXISTS (
+      SELECT 1 FROM sessions s JOIN owners o ON o.id=s.owner_id
+      WHERE s.token=? AND o.id=? AND s.generation=o.generation AND s.expires>?
+    ) THEN revision+1 ELSE -1 END WHERE id=? AND owner_id=?`,
       shop.name,
       shop.name.toLowerCase(),
       shop.owner,
       revision,
-      id,
+      sessionHash,
       user.id,
+      Date.now(),
+      id,
+      p.owner_id,
     ),
   ];
+  writes.push(...plan.writes);
   for (const k of kinds) {
     // Transactions are append-only on disk and newest first in the UI.
     const rows =
@@ -181,6 +273,12 @@ export async function execute(db, sql, user, input, record) {
     const changes = [];
     rows.forEach((item, i) => {
       if (k === "entries" || before[k][i] !== JSON.stringify(item)) {
+        log.add(
+          k,
+          k === "entries" ? shop.entries.length - i : i,
+          k === "entries" || !before[k][i] ? null : JSON.parse(before[k][i]),
+          item,
+        );
         changes.push({
           pos: k === "entries" ? shop.entries.length - 1 - i : i,
           item,
@@ -215,8 +313,12 @@ export async function execute(db, sql, user, input, record) {
     const old = before.stock[index] ? JSON.parse(before.stock[index]).qty : 0;
     return p.qty === old ? [] : [{ index, before: old, after: p.qty }];
   });
-  writes.push(record(id, revision + 1, moves));
+  writes.push(
+    ...log.statements(sql, id, revision + 1),
+    record(id, revision + 1, moves),
+  );
   await db.batch(writes);
+  if (p.role !== "owner") return null;
   shop.revision++;
   Object.assign(
     result.shops.find((s) => s.id === id),

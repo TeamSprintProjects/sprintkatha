@@ -25,7 +25,7 @@ The site opens directly on Home. Choose **Settings → Sign in** for account acc
 3. Use the circular customer shortcut to open a khata. Add credit or receive cash. Supplier payments decrease cash. Open a party to edit contact details, review a running statement, or prepare a customer reminder. WhatsApp opens a draft for you to review and send.
 4. Add products in **Inventory**. Set quantity to add to zero when changing just the price. In **New bill**, walk-in sales are paid in cash. For a named customer, enter the cash paid now. Zero gives full credit. The unpaid portion increases the customer balance. The sale, stock deduction and cash update commit together.
 5. Open **Recent bills** on Home or select **Bills** to find a receipt by bill number, customer or product. Filter by cash, credit, split payment or reversal. Reversed bills stay in the history and are excluded from sales totals. Open a transaction to print it or save it as a PDF. To correct a mistake, select **Reverse entry**, enter the reason and confirm. The original remains visible. An offset is posted today and sold quantities return to stock. Reverse related payments first if the credit reversal would make a balance negative.
-6. In **Staff**, record attendance and cash payments. These are staff records only. The owner is the sole login for their businesses. **Reports → Cash report** includes a date range, print view and CSV download. PKR is the default. Each business uses a single currency in integer minor units. Currency changes are restricted once records exist. Dates follow Asia/Karachi.
+6. In **Staff**, record attendance and cash payments. Titles alone confer no access. See [Staff access](docs/staff-access.md) for shop invitations, roles, approved collections, history, shipments and transaction exports. **Reports → Cash report** includes a date range, print view and CSV download. PKR is the default. Each business uses a single currency in integer minor units. Currency changes are restricted once records exist. Dates follow Asia/Karachi.
 
 ## Firebase setup for Cloudflare Pages
 
@@ -102,7 +102,7 @@ In **Business setup**, choose a business type. **Inventory → Add stock** opens
 
 Use a separate D1 database for preview deployments. Keep production data out of pull request previews.
 
-1. In Cloudflare, create the database and apply [the base schema](migrations/0001_counter.sql), [access and profiles](migrations/0002_access.sql) [owner sessions and audit logs](migrations/0003_owner.sql) and [sync receipts and export history](migrations/0004_sync.sql) in the D1 console. Alternatively, with an authenticated Wrangler CLI, run the following commands for a database named `sprint-katha`.
+1. In Cloudflare, create the database and apply [the base schema](migrations/0001_counter.sql), [access and profiles](migrations/0002_access.sql), [owner sessions and audit logs](migrations/0003_owner.sql), [sync receipts and export history](migrations/0004_sync.sql) and [staff access and record history](migrations/0005_team.sql) in the D1 console. Alternatively, with an authenticated Wrangler CLI, run the following commands for a database named `sprint-katha`.
 
    ```sh
    npx wrangler@4 d1 create sprint-katha
@@ -110,6 +110,7 @@ Use a separate D1 database for preview deployments. Keep production data out of 
    npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0002_access.sql
    npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0003_owner.sql
    npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0004_sync.sql
+   npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0005_team.sql
    ```
 
 2. Connect the repository to Pages with the project root at the repository root, production branch `main`, framework preset **None**, build command `npm run build` and output directory `public` and production variable `NODE_VERSION=24`. Pages compiles `functions/api/[[path]].js` separately. Use a recent compatibility date (tested with 2026-01-01).

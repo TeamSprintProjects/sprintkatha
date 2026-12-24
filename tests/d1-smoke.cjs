@@ -185,6 +185,57 @@ const js = buildSync({
       200,
     );
     assert.equal((await call("statement", link)).status, 404);
+    const staff = crypto.randomUUID();
+    const ownerCookie = cookie;
+    await d.batch([
+      q(
+        "INSERT INTO owners(id,email,password,recovery) VALUES(?,?,?,?)",
+        staff,
+        "employee@example.org",
+        "!",
+        "!",
+      ),
+      q(
+        "INSERT INTO sessions VALUES(?,?,?,?)",
+        hash("employee"),
+        staff,
+        1,
+        Date.now() + 900000,
+      ),
+    ]);
+    assert.equal(
+      (await write(8, "staff", { name: "Clerk", role: "Assistant" })).status,
+      200,
+    );
+    assert.equal(
+      (await write(9, "invite", { staff: 0, role: "cashier", account: staff }))
+        .status,
+      200,
+    );
+    const member = (await call("v1/work?shop=" + shop + "&view=members")).body
+      .data[0].id;
+    cookie = "__Host-sk_session=employee";
+    assert.equal((await call("v1/work?shop=" + shop)).status, 403);
+    assert.equal((await write(10, "accept", { member })).status, 200);
+    assert.equal((await call("v1/work?shop=" + shop)).status, 200);
+    assert.equal(
+      (await call("v1/work?shop=" + shop + "&view=entries")).status,
+      403,
+    );
+    const payment = await write(11, "settle", { id: 0, amount: "10" });
+    assert.equal(payment.status, 200);
+    assert.equal(payment.body.data.entries, undefined);
+    cookie = ownerCookie;
+    const changes = (await call("v1/history?shop=" + shop + "&kind=entries"))
+      .body.data;
+    assert.equal(changes[0].actor, staff);
+    assert.equal(changes[0].role, "cashier");
+    assert.equal((await write(12, "revoke", { member })).status, 200);
+    cookie = "__Host-sk_session=employee";
+    assert.equal((await call("v1/work?shop=" + shop)).status, 404);
+    console.log(
+      "D1 membership, role checks, payment, history and revocation passed",
+    );
     console.log(
       "D1 Pages Function transactions, revision, idempotent retry, last-unit race, draft key, exports and history passed",
     );

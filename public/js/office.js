@@ -239,6 +239,23 @@ export const forms = {
       manager: ["Manager", "text", true],
     },
   ],
+  dispatch: [
+    "Send stock",
+    {
+      product: ["Product", "stock"],
+      from: ["From warehouse", "location"],
+      to: ["To warehouse", "location"],
+      qty: ["Quantity", "quantity"],
+      note,
+    },
+  ],
+  arrival: [
+    "Confirm stock transfer",
+    {
+      parent: ["Shipment", "@dispatch"],
+      status: ["Status", ["Received", "Returned to sender"]],
+    },
+  ],
   relocate: [
     "Transfer stock",
     {
@@ -375,22 +392,41 @@ export const latest = (db, type) => events(db, type).at(-1);
 export const closedThrough = (db) => latest(db, "period")?.through || "";
 export const profileOf = (db, id) =>
   events(db, "contact").findLast((x) => +x.party === id) || {};
+// Legacy transfers were received immediately. A dispatch removes units
+// from the source until one matching receipt or return is confirmed.
+const moved = (r) => r.kind === "dispatch" || r.kind === "relocate";
 export const where = (db, id) =>
-  events(db, "relocate").filter((x) => +x.product === id);
-export function warehouses(db, id) {
+  (db.office || []).filter((r) => moved(r) && +r.product === +id);
+export function shipments(db) {
+  const confirmations = new Map(
+    events(db, "arrival").map((r) => [+r.parent, r]),
+  );
+  return (db.office || []).filter(moved).map((r) => {
+    const result = confirmations.get(r.id);
+    return {
+      ...r,
+      status:
+        r.kind === "relocate" ? "Received" : result?.status || "In transit",
+      confirmed: r.kind === "relocate" ? r.time : result?.time,
+    };
+  });
+}
+export function warehouses(db, id, moves = shipments(db)) {
   const totals = new Map([["Main", Math.round(db.stock[id].qty * 1000)]]);
   for (const b of events(db, "branch")) totals.set(b.name, 0);
-  for (const t of where(db, id)) {
+  for (const t of moves) {
+    if (+t.product !== +id || t.status === "Returned to sender") continue;
     const q = Math.round(Number(t.qty) * 1000);
     totals.set(t.from, totals.get(t.from) - q);
-    totals.set(t.to, totals.get(t.to) + q);
+    if (t.status === "Received") totals.set(t.to, totals.get(t.to) + q);
   }
   return new Map([...totals].map(([k, v]) => [k, v / 1000]));
 }
 export function checkStock(db) {
-  for (const id of new Set(events(db, "relocate").map((x) => +x.product)))
+  const moves = shipments(db);
+  for (const id of new Set(moves.map((x) => +x.product)))
     check(
-      [...warehouses(db, id).values()].every((x) => x >= 0),
+      [...warehouses(db, id, moves).values()].every((x) => x >= 0),
       "Insufficient stock here. Transfer stock back to Main before selling.",
     );
 }
@@ -579,6 +615,10 @@ function verify(db, r) {
         "Close the current shift first.",
       );
       break;
+    case "arrival":
+      onlyOnce();
+      break;
+    case "dispatch":
     case "relocate":
       check(
         r.from !== r.to && quantity(r.qty, db.stock[r.product].unit) > 0,
@@ -641,7 +681,7 @@ export function officeCommand(db, { kind, values }) {
       !db.staff[r.employee].attendance?.[r.date],
       "Edit the existing attendance record instead.",
     );
-  if (r.kind === "relocate")
+  if (moved(r))
     check(
       quantity(r.qty, db.stock[r.product].unit) <=
         warehouses(db, r.product).get(r.from),
@@ -781,9 +821,12 @@ export function officeCommand(db, { kind, values }) {
   if (kind === "follow" && r.status === "Promised payment")
     db.parties[r.party].promise = r.date;
   records.push(r);
+  // Keep enough space for one immutable resolution per open shipment.
+  const pending = events(db, "dispatch").length - events(db, "arrival").length;
   check(
-    records.length <= 10000 &&
-      new TextEncoder().encode(JSON.stringify(records)).length < 750000,
+    records.length + pending <= 10000 &&
+      new TextEncoder().encode(JSON.stringify(records)).length + pending * 128 <
+        750000,
     "Export your books before adding more records.",
   );
 }
@@ -807,5 +850,11 @@ export function restoreOffice(db, rows) {
     db.office.push(r);
   }
   checkStock(db);
-  check(new TextEncoder().encode(JSON.stringify(db.office)).length < 750000);
+  const pending = events(db, "dispatch").length - events(db, "arrival").length;
+  check(
+    db.office.length + pending <= 10000 &&
+      new TextEncoder().encode(JSON.stringify(db.office)).length +
+        pending * 128 <
+        750000,
+  );
 }

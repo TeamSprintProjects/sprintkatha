@@ -1,3 +1,5 @@
+import { teamFields, principal, permitCommand } from "./team.js";
+import { history } from "./history.js";
 import { digest } from "./access.js";
 import { Problem, execute } from "./store.js";
 
@@ -6,6 +8,7 @@ const stock =
 const sale =
   "cart party lineOptions redeem override digital wallet wholesale tax taxIncluded discount discountType";
 const fields = {
+  ...teamFields,
   catalogLink: "hash days phone",
   share: "id hash days",
   office: "kind values",
@@ -131,7 +134,17 @@ function canonical(value) {
     );
   return value;
 }
-export async function operation(db, sql, user, input, key, requestId, legacy) {
+export async function operation(
+  db,
+  sql,
+  user,
+  input,
+  key,
+  requestId,
+  legacy,
+  sessionHash,
+  ownerOnly = false,
+) {
   if (input.user !== undefined && input.user !== user.id)
     throw new Problem(403, "Check your signed-in account.");
   if (legacy && input.user !== user.id)
@@ -142,15 +155,9 @@ export async function operation(db, sql, user, input, key, requestId, legacy) {
     throw new Problem(400, "Provide a valid Idempotency-Key.");
   const scope = input.shop;
   if (typeof scope !== "string") throw new Problem(400, "Choose a business.");
-  if (
-    !(await sql(
-      "SELECT id FROM shops WHERE id=? AND owner_id=?",
-      scope,
-      user.id,
-    ).first())
-  )
-    throw new Problem(404, "Business not found.");
+  const p = await principal(sql, user, scope);
   validateCommand(input, legacy);
+  permitCommand(p, input.action, input.data, ownerOnly);
   const hash = await digest(
     JSON.stringify(canonical({ ...input, user: user.id })),
   );
@@ -177,6 +184,19 @@ export async function operation(db, sql, user, input, key, requestId, legacy) {
   }
   const existing = await previous();
   if (existing) return existing;
+  if (input.revision !== p.revision)
+    throw new Problem(
+      409,
+      "Business changed. Review the latest records before retrying.",
+    );
+  const now = Date.now(),
+    log = history({
+      actor: user.id,
+      role: p.role,
+      action: input.action,
+      now,
+      requestId,
+    });
   let receipt;
   const record = (shop, revision, moves) => {
     receipt = {
@@ -207,6 +227,7 @@ export async function operation(db, sql, user, input, key, requestId, legacy) {
       user,
       { ...input, user: user.id },
       record,
+      { p, log, now, sessionHash },
     );
     return legacy ? saved : receipt;
   } catch (error) {

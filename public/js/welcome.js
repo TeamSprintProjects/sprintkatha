@@ -112,6 +112,11 @@ const info = {
         "The Sprint Katha service owner can use a private, read-only dashboard to view all accounts and businesses saved on our servers for support, service administration and security. This includes account emails, linked sign-in details, shop profiles, customer and supplier contacts, saved national ID numbers, staff and attendance, payments, stock, bills and transaction history. We log access to account and business pages, including when the owner reveals a full national ID number. The dashboard does not show passwords, recovery codes, sign-in tokens or local guest books.",
       ],
       [
+        "users",
+        "Staff access",
+        "Shop owners can invite accounts using a staff ID. If you accept, the shop records your account ID, role and changes. Your access depends on the role. Accountants can download transactions. Revoking access cannot recall downloaded files.",
+      ],
+      [
         "smartphone",
         "Accounts & providers",
         "Sign-in uses a session cookie. Google shares your verified email and account identifier when you use Google. Firebase processes Google and email sign-in when enabled. If you request an SMS, the configured provider (Firebase or Twilio Verify) receives the number and verification request. Linked identifiers are saved on the account. QR login issues a separate session. Revoke other devices in Settings.",

@@ -6,6 +6,8 @@ import { analysis } from "./books.js";
 import { extended } from "./units.js";
 
 export const links = [
+  ["team", "Staff access", "users"],
+  ["history", "Record history", "book-open"],
   ["wallet", "Wallets", "wallet"],
   ["activity", "Activity", "book-open"],
   ["consolidated", "All businesses", "store"],

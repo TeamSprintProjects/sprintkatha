@@ -122,7 +122,10 @@ test("Business resources are scoped, versioned, paginated and deny foreign or gu
     (await call("sessions?shop=" + shop + "&role=cashier")).status,
     400,
   );
-  assert.equal((await call("branches?shop=" + shop)).status, 404);
+  assert.deepEqual((await call("branches?shop=" + shop)).data, [
+    { name: "Main" },
+  ]);
+  assert.equal((await call("unknown?shop=" + shop)).status, 404);
   assert.equal((await call("products?limit=999&shop=" + shop)).status, 400);
   assert.equal((await call("products?q=Tin&shop=" + shop)).data[0].index, 0);
 });

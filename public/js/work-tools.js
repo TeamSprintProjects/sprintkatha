@@ -36,7 +36,7 @@ const routes = {
   inventory: [
     "stock product archived",
     "product inventory-report",
-    "branch relocate count",
+    "branch dispatch count",
     "watch inventory",
     "inventory-report stockCSV stockImport labels",
   ],
@@ -82,7 +82,7 @@ const routes = {
     "periodReport suppliers",
   ],
   staff: [
-    "staff-add staff",
+    "staff-add staff team",
     "punch request leave present-all",
     "staff claim approve",
     "staffReport activity",
@@ -153,6 +153,7 @@ const actions = {
   suppliers: "Suppliers",
   bills: "Bills",
   staff: "Staff",
+  team: "Staff access",
   "staff-add": "Add staff",
   "present-all": "Mark all present",
   labels: "QR labels",
@@ -243,6 +244,18 @@ export function linksFor(view) {
   });
 }
 export function recordLabel(db, r) {
+  if (["dispatch", "relocate"].includes(r.kind))
+    return (
+      productTitle(db.stock[r.product]) +
+      " × " +
+      r.qty +
+      " · " +
+      r.from +
+      " → " +
+      r.to +
+      " · #" +
+      (r.id + 1)
+    );
   const person =
     r.party !== undefined
       ? db.parties[r.party]
@@ -264,6 +277,7 @@ export function recordLabel(db, r) {
   ].join(" · #");
 }
 const relations = {
+  dispatch: ["arrival"],
   loan: ["repayment", "fee"],
   expense: ["settlement"],
   target: ["saving"],
@@ -285,6 +299,7 @@ function recordState(db, r) {
         ""
       );
   }
+  if (r.kind === "dispatch") return tr("In transit");
   return ["claim", "request", "payment"].includes(r.kind)
     ? "Pending"
     : r.status || r.type || "";
@@ -305,6 +320,7 @@ export function livePanel(view, { db, stats, money, hidden }) {
   const kinds = list.flatMap(([id]) =>
     id.startsWith("desk:new:") ? [id.slice(9)] : [],
   );
+  if (kinds.includes("dispatch")) kinds.push("relocate");
   const records = (db.office || [])
     .filter((x) => kinds.includes(x.kind))
     .reverse();
@@ -313,7 +329,9 @@ export function livePanel(view, { db, stats, money, hidden }) {
       row(
         "desk:view:" + r.id,
         recordLabel(db, r),
-        [dayKey(r.time), recordState(db, r)].filter(Boolean).join(" · "),
+        esc(
+          [dayKey(r.time), tr(recordState(db, r))].filter(Boolean).join(" · "),
+        ),
         r.amount ? money(decimal(r.amount)) : "",
       ),
     )
@@ -510,7 +528,13 @@ export function workForm(ctx, kind, seed = {}) {
         type.startsWith("@") ||
         ["party", "customer", "stock", "staff", "location"].includes(type)
       ) {
-        const items = choices(db, type);
+        let items = choices(db, type);
+        if (type === "@dispatch")
+          items = items.filter(
+            ([n]) =>
+              String(n) === String(seed.parent) &&
+              !children(db, db.office[n], "arrival").length,
+          );
         if (!items.length) missing = label;
         return choose(label, k, items, value, opt);
       }
@@ -552,6 +576,10 @@ export function workForm(ctx, kind, seed = {}) {
   const info = {
     business:
       "Invoice terms and links appear on bills you share. Only use a payment link issued by your provider.",
+    dispatch:
+      "Stock leaves the source now. Open the shipment to confirm receipt or return.",
+    arrival:
+      "Confirm the physical receipt or return of this shipment. This can only be done once.",
     repayment:
       "This posts cash to the selected loan. The agreed schedule stays fixed on early repayment.",
     loan: "This posts the full principal to cash. Use a rate per period. EMI uses a reducing balance. Simple and compound loans use fixed scheduled interest.",
@@ -576,7 +604,11 @@ export function workForm(ctx, kind, seed = {}) {
     html,
     "Save",
     async (values) => {
-      if (kind === "period" && !confirm(info)) return;
+      if (
+        ["period", "dispatch", "arrival"].includes(kind) &&
+        !confirm(tr(info))
+      )
+        return;
       if (
         kind === "approve" &&
         values.decision === "Approve and reimburse" &&
@@ -665,6 +697,8 @@ export function detailRecord(ctx, id) {
     html += [...warehouses(db, +r.product)]
       .map(([name, q]) => pair(name, q, true))
       .join("");
+  if (r.kind === "dispatch")
+    html += pair("Status", esc(tr(recordState(db, r))));
   if (r.kind === "count")
     html +=
       pair("Previous quantity", String(r.expected)) +

@@ -2,6 +2,7 @@
 import { mkdirSync, copyFileSync } from "node:fs";
 mkdirSync("public/vendor", { recursive: true });
 const files = {
+  "fflate-LICENSE.txt": "fflate/LICENSE",
   "qr.js": "qrcode-generator/dist/qrcode.mjs",
   "zxing.js": "zxing-wasm/dist/iife/reader/index.js",
   "zxing_reader.wasm": "zxing-wasm/dist/reader/zxing_reader.wasm",
@@ -23,13 +24,13 @@ for (const [name, src] of Object.entries(files))
 
 const { build } = await import("esbuild");
 await build({
-  entryPoints: ["client/firebase.js"],
+  entryPoints: ["client/firebase.js", "client/xlsx.js"],
   bundle: true,
   minify: true,
   platform: "browser",
   format: "esm",
   target: "es2022",
-  outfile: "public/vendor/firebase.js",
+  outdir: "public/vendor",
   legalComments: "eof",
 });
 
@@ -48,7 +49,7 @@ const shellAssets = [
           f !== "sw.js" &&
           (dir !== "vendor/" ||
             Object.hasOwn(files, f) ||
-            f === "firebase.js") &&
+            ["firebase.js", "xlsx.js"].includes(f)) &&
           /^[\w.-]+\.(?:woff2|js|css|png|webp|jpeg|wasm|gz|svg|webmanifest)$/.test(
             f,
           ),

@@ -1,3 +1,4 @@
+import { teamReads } from "./team.js";
 import { statement, catalog } from "./statement.js";
 import { operation } from "./operations.js";
 import { reads, resources, exportData } from "./resources.js";
@@ -230,7 +231,9 @@ export async function handle(request, db, ip, env = {}) {
     if (
       versioned &&
       !(
-        write ? ["commands", "backups", "exports", "draft-key"] : reads
+        write
+          ? ["commands", "backups", "exports", "draft-key", "team-export"]
+          : [...reads, ...teamReads]
       ).includes(resource)
     )
       throw new Problem(404, "Resource not available.");
@@ -323,6 +326,7 @@ export async function handle(request, db, ip, env = {}) {
           request.headers.get("Idempotency-Key"),
           requestId,
           false,
+          hash,
         );
         headers.set("X-Request-ID", saved.requestId);
         return reply({ data: saved, meta: { requestId: saved.requestId } });
@@ -363,7 +367,9 @@ export async function handle(request, db, ip, env = {}) {
     if (action === "command") {
       if (!user) throw invalid();
       const key = request.headers.get("Idempotency-Key");
-      return reply(await operation(db, sql, user, data, key, requestId, !key));
+      return reply(
+        await operation(db, sql, user, data, key, requestId, !key, hash, true),
+      );
     }
     const issue = async (
       owner,
@@ -415,6 +421,14 @@ export async function handle(request, db, ip, env = {}) {
   } catch (err) {
     if (err instanceof Problem)
       return reply({ error: err.message }, err.status);
+    if (/UNIQUE constraint failed: shop_members/.test(err.message))
+      return reply(
+        {
+          error:
+            "This staff member or account already has an invitation or access.",
+        },
+        409,
+      );
     if (/fresh_revision|CHECK constraint failed: generation/.test(err.message))
       return reply({ error: stale().message }, 409);
     if (err.message.includes("UNIQUE constraint failed: shops."))

@@ -423,3 +423,29 @@ test("EAN-13 prints all 95 modules and checks existing digits", async () => {
   assert.equal(r.bits.length, 95);
   assert.throws(() => ean13("4006381333930"));
 });
+
+test("Branch dispatch reserves only the exact variant, then receipt or return settles it once, including after restore", () => {
+  const db = create();
+  change(db, "stock", item);
+  change(db, "stock", { ...item, sku: "P02", size: "2 L" });
+  office(db, "branch", { name: "North" });
+  const move = { product: 0, qty: "3", from: "Main", to: "North" };
+  office(db, "dispatch", move);
+  assert.deepEqual([...warehouses(db, 0).values()], [1, 0]);
+  assert.deepEqual([...warehouses(db, 1).values()], [4, 0]);
+  assert.throws(() => office(structuredClone(db), "dispatch", move));
+  assert.throws(() =>
+    office(structuredClone(db), "dispatch", { ...move, to: "East" }),
+  );
+  assert.throws(() => change(structuredClone(db), "sale", { cart: { 0: 2 } }));
+  const saved = copy(db);
+  office(saved, "arrival", { parent: 1, status: "Received" });
+  assert.deepEqual([...warehouses(saved, 0).values()], [1, 3]);
+  assert.throws(() =>
+    office(saved, "arrival", { parent: 1, status: "Returned to sender" }),
+  );
+  office(saved, "dispatch", { ...move, from: "North", to: "Main" });
+  assert.deepEqual([...warehouses(saved, 0).values()], [1, 0]);
+  office(saved, "arrival", { parent: 3, status: "Returned to sender" });
+  assert.deepEqual([...warehouses(copy(saved), 0).values()], [1, 3]);
+});

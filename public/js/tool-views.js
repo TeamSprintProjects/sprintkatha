@@ -1081,6 +1081,7 @@ export const areas = [
     [
       ["staff", "Staff"],
       ["staff-add", "Add staff"],
+      ["team", "Staff access"],
     ],
     panel(
       "Employee",

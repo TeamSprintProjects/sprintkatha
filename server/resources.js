@@ -1,3 +1,5 @@
+import { shipments } from "../public/js/office.js";
+import { teamRead, teamReads, principal } from "./team.js";
 import { Problem, snapshot } from "./store.js";
 import { random } from "./access.js";
 import { accounts, dayKey, summary } from "../public/js/ledger.js";
@@ -12,6 +14,8 @@ import { extended } from "../public/js/units.js";
 
 export const reads = [
   "businesses",
+  "branches",
+  "stock-transfers",
   "membership",
   "roles",
   "parties",
@@ -72,8 +76,8 @@ function page(rows, params) {
     },
   };
 }
-// This app has a single business principal. An employee is a payroll record,
-// never a principal. Do not return these views for delegated roles.
+// The original owner views include private records. Delegated roles use
+// separate projections and explicit access checks in team.js.
 async function authorize(sql, user, id) {
   if (
     !id ||
@@ -94,6 +98,47 @@ export async function exportData(ctx, name, data) {
     typeof data.shop !== "string"
   )
     throw invalid();
+  if (name === "team-export") {
+    if (!["csv", "xlsx"].includes(data.format)) throw invalid();
+    const p = await principal(sql, user, data.shop);
+    if (p.status !== "active" || p.role !== "accountant")
+      throw new Problem(403, "Your access does not allow this action.");
+    const { shop: b } = await snapshot(
+      db,
+      sql,
+      { id: p.owner_id, email: "" },
+      data.shop,
+      -1,
+    );
+    if (data.revision !== b.revision || p.revision !== b.revision)
+      throw new Problem(409, "Refresh before exporting.");
+    const checked = await sql(
+      `INSERT INTO export_events(request_id,actor,shop,format,recorded)
+      SELECT ?,?,?,?,? WHERE EXISTS(SELECT 1 FROM shops WHERE id=? AND revision=?) RETURNING request_id`,
+      requestId,
+      user.id,
+      b.id,
+      data.format,
+      Date.now(),
+      b.id,
+      b.revision,
+    ).first();
+    if (!checked) throw new Problem(409, "Refresh before exporting.");
+    return {
+      currency: b.profile?.currency || "PKR",
+      rows: b.entries.map(
+        ({ time, name, note, method, cash, delta, funds }) => [
+          dayKey(time),
+          name,
+          note,
+          method,
+          cash,
+          delta,
+          funds || 0,
+        ],
+      ),
+    };
+  }
   await authorize(sql, user, data.shop);
   if (name === "draft-key") {
     if (Object.keys(data).length !== 1) throw invalid();
@@ -114,7 +159,7 @@ export async function exportData(ctx, name, data) {
     return key.results[0];
   }
   if (
-    !["json", "csv", "print"].includes(data.format) ||
+    !["json", "csv", "xlsx", "print"].includes(data.format) ||
     (name === "backups") !== (data.format === "json")
   )
     throw invalid();
@@ -156,6 +201,8 @@ export function totals(shop) {
 }
 export async function resources(ctx, name, params) {
   const { db, sql, user, hash } = ctx;
+  if (teamReads.includes(name))
+    return teamRead(ctx, name, params, { scope, page, totals });
   const all = ["businesses", "consolidated"].includes(name);
   scope(params, [
     "limit",
@@ -189,7 +236,16 @@ export async function resources(ctx, name, params) {
   }
   await authorize(sql, user, shop);
   if (name === "membership" || name === "roles")
-    return page([{ role: "owner", business: shop, account: user.id }], params);
+    return page(
+      [
+        { role: "owner", business: shop, account: user.id },
+        ...(await rows(
+          "SELECT role,shop AS business,account,staff FROM shop_members WHERE shop=? AND status='active' ORDER BY staff",
+          shop,
+        )),
+      ],
+      params,
+    );
   if (name === "sessions")
     return page(
       await rows(
@@ -207,13 +263,12 @@ export async function resources(ctx, name, params) {
     if (!limit || filter.length > 96) throw invalid();
     const base =
       name === "audit"
-        ? `SELECT request_id,revision,action,recorded FROM command_receipts WHERE shop=? AND actor=?
-    UNION ALL SELECT request_id,NULL,'export-'||format,recorded FROM export_events WHERE shop=? AND actor=?`
+        ? `SELECT request_id,revision,action,recorded,actor FROM command_receipts WHERE shop=?
+    UNION ALL SELECT request_id,NULL,'export-'||format,recorded,actor FROM export_events WHERE shop=?`
         : `SELECT r.request_id,r.revision,r.action,r.recorded,json_extract(m.value,'$.index') AS product,
      json_extract(m.value,'$.before') AS previous,json_extract(m.value,'$.after') AS quantity
-     FROM command_receipts r, json_each(r.movements) m WHERE r.shop=? AND r.actor=?`;
-    const args =
-      name === "audit" ? [shop, user.id, shop, user.id] : [shop, user.id];
+     FROM command_receipts r, json_each(r.movements) m WHERE r.shop=?`;
+    const args = name === "audit" ? [shop, shop] : [shop];
     const data = await rows(
       "SELECT * FROM (" +
         base +
@@ -240,6 +295,18 @@ export async function resources(ctx, name, params) {
       indexed(p[key] || []).map((row) => ({ ...row, party })),
     );
   const views = {
+    branches: () => [
+      { name: "Main" },
+      ...(b.office || [])
+        .filter((r) => r.kind === "branch")
+        .map(({ id, name, address, manager }) => ({
+          id,
+          name,
+          address,
+          manager,
+        })),
+    ],
+    "stock-transfers": () => shipments(b).reverse(),
     parties,
     staff: () => indexed(b.staff),
     products: () => indexed(b.stock),

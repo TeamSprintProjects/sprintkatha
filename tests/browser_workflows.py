@@ -1,5 +1,6 @@
 """Run against an isolated, in-memory local server with no provider credentials."""
 import os
+from zipfile import ZipFile
 from uuid import uuid4
 from playwright.sync_api import sync_playwright
 
@@ -65,6 +66,15 @@ def run(browser, profile):
     page.goto(base+"/#home")
     page.locator("#main").wait_for()
     ready()
+    visit("reports")
+    tap("report")
+    page.locator("#modal button[type=submit]").click()
+    with page.expect_download() as xlsx:
+        tap("xlsx")
+    with ZipFile(xlsx.value.path()) as book:
+        sheet=book.read("xl/worksheets/sheet1.xml")
+        assert b"<v>121.45</v>" in sheet and b"<v>100.00</v>" in sheet
+    tap("close")
     # Finish the initial public shell install before simulating network loss.
     assert page.evaluate("""async()=>await Promise.race([
         navigator.serviceWorker.ready.then(r=>!!r.active),

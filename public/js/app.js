@@ -1,3 +1,4 @@
+import { teamDesk } from "./team.js";
 import { qr } from "./access.js";
 import { desk, prefKey } from "./desk.js";
 import { profileOf, latest } from "./office.js";
@@ -939,6 +940,7 @@ function otherPage(view) {
     return (
       heading(db, page, primary("staff-add", "Add staff")) +
       go("present-all", "Mark all present") +
+      go("team", "Staff access") +
       card(
         "Team",
         [{ name: db.owner, role: tr("Owner") }, ...db.staff]
@@ -2293,38 +2295,28 @@ function report() {
           pair("Closing cash", money(opening + incoming - outgoing)) +
           go("print", "Print / Save PDF") +
           btn("csv", "Download transactions (CSV)", "link") +
+          btn("xlsx", "Download transactions (XLSX)", "link") +
           `<h3>${tr("Transactions")}</h3>` +
           (rows.map(transaction).join("") ||
             empty("No entries in this period.")),
       );
-      $('[data-action="csv"]').onclick = async () => {
-        try {
-          await permit(state, db, "csv");
-        } catch (e) {
-          return error(e.message);
-        }
-        if (state.hidden) return error("Show balances before exporting.");
-        const cell = (x) =>
-          '"' +
-          String(x)
-            .replace(/^\s*[=+@-]/, "'$&")
-            .replaceAll('"', '""') +
-          '"';
-        const records = rows.map((t) =>
-          [
-            dayKey(t.time),
-            cell(timeOf(t.time)),
-            cell(t.name),
-            cell(entryLabel(t)),
-            cell(t.description || ""),
-            cell(tr(t.method || "")),
-            (t.cash / 100).toFixed(2),
-            (t.delta / 100).toFixed(2),
-          ].join(","),
-        );
-        download(
-          "\uFEFF" +
-            [
+      const reportShop = db,
+        reportUser = state.user?.id;
+      for (const format of ["csv", "xlsx"]) {
+        const target = $('[data-action="' + format + '"]');
+        target.onclick = async () => {
+          try {
+            await permit(state, reportShop, format);
+            const excel =
+              format === "xlsx" ? await import("../vendor/xlsx.js") : null;
+            if (
+              !target.isConnected ||
+              state.user?.id !== reportUser ||
+              db !== reportShop
+            )
+              return;
+            if (state.hidden) return error("Show balances before exporting.");
+            const columns = [
               "Date",
               "Time",
               "Account",
@@ -2333,15 +2325,46 @@ function report() {
               "Method",
               "Cash",
               "Khata change",
-            ]
-              .map((k, i) => cell(tr(k) + (i >= 6 ? " " + currencyCode() : "")))
-              .join(",") +
-            "\r\n" +
-            records.join("\r\n"),
-          "text/csv",
-          "csv",
-        );
-      };
+              "Digital",
+            ].map((k, i) => tr(k) + (i >= 6 ? " " + currencyCode() : ""));
+            const records = rows.map((t) => [
+              dayKey(t.time),
+              timeOf(t.time),
+              t.name,
+              entryLabel(t),
+              t.description || "",
+              tr(t.method || ""),
+              t.cash,
+              t.delta,
+              t.funds || 0,
+            ]);
+            if (excel)
+              return download(
+                excel.workbook(columns, records, document.dir === "rtl"),
+                excel.mime,
+                "xlsx",
+              );
+            const cell = (x) =>
+              typeof x === "number"
+                ? (x / 100).toFixed(2)
+                : '"' +
+                  String(x ?? "")
+                    .replace(/^\s*[=+@-]/, "'$&")
+                    .replaceAll('"', '""') +
+                  '"';
+            download(
+              "\uFEFF" +
+                [columns, ...records]
+                  .map((row) => row.map(cell).join(","))
+                  .join("\r\n"),
+              "text/csv",
+              "csv",
+            );
+          } catch (e) {
+            error(e.message);
+          }
+        };
+      }
     },
     "Pakistan time · Includes all transactions in the selected period.",
   );
@@ -2707,6 +2730,24 @@ async function route(action) {
   )
     return error(tr("Show balances to continue."));
   switch (a) {
+    case "team":
+    case "history":
+      return teamDesk(
+        {
+          state,
+          db,
+          modal,
+          show,
+          error,
+          field,
+          download,
+          changed() {
+            refreshAfterClose = true;
+            channel?.postMessage("refresh");
+          },
+        },
+        a,
+      );
     case "privacy-policy":
     case "activity":
     case "recovery":
@@ -2867,7 +2908,7 @@ async function route(action) {
             ? primary("new", "New business")
             : primary("setup", "Set up business")) +
           (state.user
-            ? go("logout", "Sign out")
+            ? go("team", "Shared shops") + go("logout", "Sign out")
             : go("welcome", "Sign in or create account")),
       );
     case "shop":

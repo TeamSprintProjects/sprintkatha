@@ -226,3 +226,131 @@ body {
     gap: 0;
   }
 }
+
+.team-desk {
+  display: grid;
+  gap: 14px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.team-desk > * {
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+.team-desk h3 {
+  margin: 0;
+  font-size: 1.03rem;
+}
+.team-block,
+.team-assign {
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 16px;
+  min-width: 0;
+}
+.team-block .pair,
+.team-desk > .pair {
+  gap: 12px;
+  align-items: baseline;
+}
+.team-block .pair strong {
+  text-align: end;
+  min-width: 0;
+}
+.team-block > button {
+  margin: 8px 5px 0 0;
+}
+.team-desk code {
+  font-size: 14px;
+  color: var(--primary);
+  display: block;
+  margin-block-start: 10px;
+  user-select: all;
+  overflow-wrap: anywhere;
+}
+.team-desk :is(.team-head, .team-tabs, .team-row, form[data-kind="filter"]) {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.team-desk :is(.team-head, .team-tabs) {
+  justify-content: space-between;
+}
+.team-desk .team-tabs button {
+  flex: auto;
+  margin: 0;
+}
+.team-desk :is(.team-tabs, .team-row, .team-block) button {
+  font-size: 0.92rem;
+  padding: 8px 14px;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  line-height: 1.45;
+}
+.team-desk :is(summary, .team-hint) {
+  line-height: 1.6;
+}
+.team-desk summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+  color: var(--primary);
+}
+.team-desk .team-hint {
+  margin: 6px 0;
+  font-size: 0.92rem;
+  color: var(--muted);
+}
+.team-desk .team-notice {
+  margin: 0;
+  background: var(--tint);
+  border-radius: 12px;
+  padding: 12px;
+  color: var(--primary);
+}
+.team-desk .team-danger {
+  padding: 12px;
+  border: 1px solid var(--bad);
+  color: var(--bad);
+  border-radius: 12px;
+}
+.team-desk form[data-kind="filter"] {
+  align-items: flex-end;
+}
+.team-desk form[data-kind="filter"] label {
+  flex: 1;
+  min-width: 100px;
+  margin: 0;
+}
+.team-desk form[data-kind="filter"] button {
+  width: auto;
+  margin: 0;
+}
+.team-assign {
+  max-height: 34vh;
+  overflow: auto;
+}
+.team-assign label {
+  display: flex;
+  gap: 10px;
+  align-items: center;
+  min-height: 44px;
+  margin: 0;
+}
+.team-assign input[type="checkbox"] {
+  width: 22px;
+  height: 22px;
+  flex: none;
+}
+.team-desk form:not([data-kind="filter"]) {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.team-desk form:not([data-kind="filter"]) > * {
+  min-width: 0;
+}
