@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 import { client, mountFirebase, authMessage } from "./firebase-access.js";
 import { request, load } from "./session.js";
 import { esc, icon } from "./ui.js";
@@ -85,10 +86,7 @@ export async function activate(screen, query) {
         return;
       }
       if (current.user) {
-        $(".signin").innerHTML =
-          '<h1>Welcome back</h1><p class="subtitle">' +
-          esc(current.user.email) +
-          '</p><div class="methods"><a href="#home" class="choice phone">Open dashboard</a><a class="choice guest" href="#settings">Manage account</a></div>';
+        location.replace("#home");
         return;
       }
     }
@@ -146,7 +144,9 @@ export async function activate(screen, query) {
           "Choose a Google account to continue.";
         box.insertAdjacentHTML(
           "beforebegin",
-          '<button class="choice google" id="firebase-google" disabled>Continue with Google</button>',
+          '<button class="choice google" id="firebase-google" disabled>' +
+            tr("Continue with Google") +
+            "</button>",
         );
       }
       const sdk = await client(config.firebase);
@@ -161,17 +161,21 @@ export async function activate(screen, query) {
       const link = screen === "link-phone";
       if (!config.phone) {
         form.hidden = true;
-        $(".signin .subtitle").textContent =
-          "This service is currently unavailable. Please sign in with Google or email, or use a QR code.";
+        $(".signin .subtitle").textContent = tr(
+          "This service is currently unavailable. Please sign in with Google or email, or use a QR code.",
+        );
         box.insertAdjacentHTML(
           "beforebegin",
-          '<div class="methods"><a class="choice phone" href="#login">Back to sign in</a></div>',
+          '<div class="methods"><a class="choice phone" href="#login">' +
+            tr("Back to sign in") +
+            "</a></div>",
         );
         return;
       }
       form.hidden = false;
-      $(".signin .subtitle").textContent =
-        "We’ll send a verification code by SMS. Carrier charges may apply.";
+      $(".signin .subtitle").textContent = tr(
+        "We’ll send a verification code by SMS. Carrier charges may apply.",
+      );
       const sdk = config.firebasePhone ? await client(config.firebase) : null;
       let proof;
       form.onsubmit = async (e) => {
@@ -208,7 +212,9 @@ export async function activate(screen, query) {
             esc(phone) +
             "</label>" +
             '<div class="phone-field"><input id="sms" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required maxlength="6"></div>' +
-            '<button class="choice phone">Verify number</button><button type="button" class="link" id="again" disabled>Resend in 60s</button>';
+            '<button class="choice phone">' +
+            tr("Verify number") +
+            '</button><button type="button" class="link" id="again" disabled>Resend in 60s</button>';
           form.code.focus();
           let seconds = 60;
           const again = $("#again");
@@ -217,7 +223,7 @@ export async function activate(screen, query) {
             if (!--seconds || !form.isConnected) {
               clearInterval(timer);
               again.disabled = false;
-              again.textContent = "Request another code";
+              again.textContent = tr("Request another code");
               return;
             }
             again.textContent = "Resend in " + seconds + "s";
@@ -288,14 +294,14 @@ export async function activate(screen, query) {
 }
 export const phoneScreen = (
   link = false,
-) => `<h1>${link ? "Link mobile number" : "Phone sign-in"}</h1>
-<p class="subtitle" role="status">Checking availability…</p>
-<form hidden><label class="phone-label" for="mobile-number">Mobile number</label>
-<div class="phone-field"><span>+92</span><input id="mobile-number" type="tel" name="phone" autocomplete="tel-national" inputmode="tel" placeholder="Mobile number" maxlength="18" required></div>
-<button class="choice phone">Send code ${icon("arrow-right", 18)}</button></form>`;
-export const deviceScreen = `<h1>Connect this device</h1>
-<p class="subtitle">On your signed-in phone, open Sprint Camera and scan this QR. Compare the six digits before approving.</p>
+) => `<h1>${link ? tr("Link mobile number") : tr("Phone sign-in")}</h1>
+<p class="subtitle" role="status">${tr("Checking availability…")}</p>
+<form hidden><label class="phone-label" for="mobile-number">${tr("Mobile number")}</label>
+<div class="phone-field"><span>+92</span><input id="mobile-number" type="tel" name="phone" autocomplete="tel-national" inputmode="tel" placeholder="${tr("Mobile number")}" maxlength="18" required></div>
+<button class="choice phone">${tr("Send code")} ${icon("arrow-right", 18)}</button></form>`;
+export const deviceScreen = () => `<h1>${tr("Connect this device")}</h1>
+<p class="subtitle">${tr("On your signed-in phone, open Sprint Camera and scan this QR. Compare the six digits before approving.")}</p>
 <canvas class="scan-qr" id="device-qr" aria-label="One-time sign-in QR"></canvas>
 <strong class="compare" id="compare"></strong><p id="pair-status" role="status"></p>
-<button class="choice phone" id="pair-finish" hidden>Sign in on this device</button>
-<button class="link" id="refresh-pair" type="button">Get a new code</button>`;
+<button class="choice phone" id="pair-finish" hidden>${tr("Sign in on this device")}</button>
+<button class="link" id="refresh-pair" type="button">${tr("Get a new code")}</button>`;

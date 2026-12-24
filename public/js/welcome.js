@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 import { firebaseForm } from "./firebase-access.js";
 import { icon, menu, themeButton } from "./ui.js";
 import { mountSetup } from "./setup.js";
@@ -13,39 +14,37 @@ const google = `<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 2
 <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.56-2.76c-.98.66-2.23 1.06-3.72 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z"/>
 <path fill="#FBBC05" d="M5.84 14.1a6.61 6.61 0 0 1 0-4.2V7.05H2.18a11.01 11.01 0 0 0 0 9.9l3.66-2.85Z"/>
 <path fill="#EA4335" d="M12 5.36c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.55 10.55 0 0 0 12 1a11 11 0 0 0-9.82 6.05L5.84 9.9A6.57 6.57 0 0 1 12 5.36Z"/></svg>`;
-const guest = `<a class="choice guest" href="#setup">${icon("user", 21)}Continue as guest${icon("arrow-right", 18)}</a>`;
-const choices = `
-<h1>Welcome</h1>
-<p class="subtitle">Choose how to continue to Sprint Katha.</p>
+const guest = () =>
+  `<a class="choice guest" href="#setup">${icon("user", 21)}${tr("Continue as guest")}${icon("arrow-right", 18)}</a>`;
+const choices = () => `
+<h1>${tr("Welcome")}</h1>
+<p class="subtitle">${tr("Choose how to continue to Sprint Katha.")}</p>
 <div class="methods">
-<a class="choice google" href="#google">${google}Continue with Google</a>
-<a class="choice phone" href="#phone">${icon("smartphone", 21)}Continue with phone</a>
+<a class="choice google" href="#google">${google}${tr("Continue with Google")}</a>
+<a class="choice phone" href="#phone">${icon("smartphone", 21)}${tr("Continue with phone")}</a>
 </div>
-<div class="auth-links"><a href="#email">Email &amp; password</a><a href="#device">${icon("scan", 17)} QR sign-in</a></div>
-<div class="or">or</div>
-${guest}
-<p class="guest-hint">${icon("monitor", 16)}Guest data stays in this browser.</p>
+<div class="auth-links"><a href="#email">${tr("Email & password")}</a><a href="#device">${icon("scan", 17)} ${tr("QR sign-in")}</a></div>
+<div class="or">${tr("or")}</div>
+${guest()}
+<p class="guest-hint">${icon("monitor", 16)}${tr("Guest data stays in this browser.")}</p>
 `;
-const screens = {
-  login: choices,
+const screens = () => ({
+  login: choices(),
   "firebase-email": firebaseForm(),
   "firebase-create": firebaseForm(),
   "firebase-reset": firebaseForm(),
   "firebase-link": firebaseForm(true),
-  google:
-    '<h1>Google sign-in</h1><p class="subtitle">Connecting to Google…</p>',
-  oauth:
-    '<h1>Google sign-in</h1><p class="subtitle">Checking your account…</p>',
+  google: `<h1>${tr("Google sign-in")}</h1><p class="subtitle">${tr("Connecting to Google…")}</p>`,
+  oauth: `<h1>${tr("Google sign-in")}</h1><p class="subtitle">${tr("Checking your account…")}</p>`,
   phone: phoneScreen(),
   "link-phone": phoneScreen(true),
-  device: deviceScreen,
-};
+  device: deviceScreen(),
+});
 const info = {
   guide: {
     title: "How it works",
     icon: "book-open-text",
-    intro:
-      "Sprint Katha helps small businesses track sales, stock and credit.",
+    intro: "Sprint Katha helps small businesses track sales, stock and credit.",
     sections: [
       [
         "store",
@@ -55,7 +54,7 @@ const info = {
       [
         "user-round-plus",
         "Open a customer khata",
-        "On Home or Customers, tap the round button in the bottom right. Add the customer’s name and any opening balance, then record credit or cash received.",
+        "On Home or Customers, tap the round button in the bottom corner. Add the customer’s name and any opening balance, then record credit or cash received.",
       ],
       [
         "receipt-text",
@@ -130,28 +129,28 @@ const info = {
     ],
   },
 };
-const policyLinks =
-  '<a href="#terms">Terms &amp; conditions</a><a href="#privacy">Privacy policy</a>';
+const policyLinks = () =>
+  `<a href="#terms">${tr("Terms & conditions")}</a><a href="#privacy">${tr("Privacy policy")}</a>`;
 const brand =
   '<a class="welcome-brand" href="#login"><img src="assets/sprint.svg" width="31" height="37" alt="">Sprint Katha</a>';
 const back = (label, href = "login") =>
-  `<a class="back" href="#${href}">${icon("arrow-left", 17)}${label}</a>`;
+  `<a class="back" href="#${href}">${icon("arrow-left", 17)}${tr(label)}</a>`;
 
 function landing() {
   return `<div class="welcome-shell landing">
- <div class="welcome-bar">${brand}<div class="top-actions">${themeButton()}<a class="guide" href="#guide">${icon("circle-help", 17)}How it works</a></div></div>
+ <div class="welcome-bar">${brand}<div class="top-actions">${themeButton()}<a class="guide" href="#guide">${icon("circle-help", 17)}${tr("How it works")}</a></div></div>
  <main class="welcome-main">
  <div class="story">
  <div class="shop-art" aria-hidden="true">
  <div class="orbit"></div><i></i><i></i><i></i>
  <img src="assets/shop.webp" alt="" fetchpriority="high">
  </div>
- <h2>Your shop. <span>Your khata.</span></h2>
- <p>Track sales, stock and udhaar in one place.</p>
+ <h2>${tr("Your shop.")} <span>${tr("Your khata.")}</span></h2>
+ <p>${tr("Track sales, stock and udhaar in one place.")}</p>
  </div>
  <section class="signin" aria-label="Sign-in options"></section>
  </main>
- <div class="welcome-footer"><span>Made by <strong>Team Sprint</strong></span><div><a href="#about">About</a>${policyLinks}</div></div>
+ <div class="welcome-footer"><span>${tr("Made by")} <strong>Team Sprint</strong></span><div><a href="#about">${tr("About")}</a>${policyLinks()}</div></div>
  </div>`;
 }
 function information(id) {
@@ -159,10 +158,10 @@ function information(id) {
   return `<div class="welcome-shell reading">
  <div class="welcome-bar">${brand}<div class="top-actions">${themeButton()}${back("Back to sign in")}</div></div>
  <main class="info-page"><div class="info-heading"><span>${icon(page.icon, 26)}</span>
- <h1>${page.title}</h1></div><p class="intro">${page.intro}</p>
- <div class="info-sections">${page.sections.map(([symbol, label, text]) => `<section><span>${icon(symbol, 21)}</span><div><h2>${label}</h2><p>${text}</p></div></section>`).join("")}</div>
- <div class="info-links">${id === "guide" ? guest : '<a class="guide" href="#guide">How it works' + icon("arrow-right", 17) + "</a>"}
- <div>${policyLinks}</div></div></main>
+ <h1>${tr(page.title)}</h1></div><p class="intro">${tr(page.intro)}</p>
+ <div class="info-sections">${page.sections.map(([symbol, label, text]) => `<section><span>${icon(symbol, 21)}</span><div><h2>${tr(label)}</h2><p>${tr(text)}</p></div></section>`).join("")}</div>
+ <div class="info-links">${id === "guide" ? guest() : '<a class="guide" href="#guide" >' + tr("How it works") + icon("arrow-right", 17) + "</a>"}
+ <div>${policyLinks()}</div></div></main>
  </div>`;
 }
 
@@ -186,24 +185,24 @@ function aboutTeam(backTo) {
   return `<div class="welcome-shell">
   <div class="welcome-bar">${brand}<div class="top-actions">${themeButton()}${back("Back", backTo)}</div></div>
   <main class="team-page">
-   <h1>Meet <span>Team Sprint</span></h1>
-   <p>Muhammad Idrees and Ashraf Ali work together as Team Sprint. They built Sprint Katha to help small businesses track sales, stock and udhaar.</p>
+   <h1>${tr("About us")} · <span>Team Sprint</span></h1>
+   <p>${tr("Muhammad Idrees and Ashraf Ali work together as Team Sprint. They built Sprint Katha to help small businesses track sales, stock and udhaar.")}</p>
    <div class="team-grid">${profiles
      .map(
        (
          p,
        ) => `<article><img src="assets/${p.image}" width="108" height="108" alt="${p.name}">
-    <h2>${p.name}</h2><strong>${p.role}</strong><p>${p.bio}</p>
+    <h2>${p.name}</h2><strong>${tr(p.role)}</strong><p>${tr(p.bio)}</p>
     <a href="https://${p.site}/" target="_blank" rel="noopener noreferrer">${p.site}${icon("arrow-up-right", 17)}</a>
     </article>`,
      )
      .join("")}</div>
-   <div class="info-links"><a href="#guide">How it works</a><div>${policyLinks}</div></div>
+   <div class="info-links"><a href="#guide">${tr("How it works")}</a><div>${policyLinks()}</div></div>
   </main></div>`;
 }
 let currentPage, closeOwner;
 async function display() {
-  const id = location.hash.slice(1);
+  const id = location.hash.slice(1) || "home";
   const previousPage = currentPage;
   currentPage = id;
   leaveAccess();
@@ -244,7 +243,8 @@ async function display() {
     welcome.innerHTML = information(id);
   } else {
     if (!welcome.querySelector(".signin")) welcome.innerHTML = landing();
-    const screen = Object.hasOwn(screens, id) ? id : "login";
+    const available = screens();
+    const screen = Object.hasOwn(available, id) ? id : "login";
     welcome.querySelector(".signin").innerHTML =
       (screen === "login"
         ? ""
@@ -254,7 +254,7 @@ async function display() {
               ? "settings"
               : "login",
           )) +
-      screens[screen] +
+      available[screen] +
       '<p id="access-error" role="alert"></p>';
     if (screen === "device")
       document.querySelector("#refresh-pair").onclick = () => location.reload();
@@ -268,41 +268,3 @@ async function display() {
 }
 window.addEventListener("hashchange", display);
 display();
-
-// Show once per visit, including deep links and browser history restores.
-// Internal navigation, camera use and file selection don't start a new visit.
-function welcomeAnimation() {
-  if (matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-  // A link opened in a background tab should animate when first seen.
-  if (document.hidden) {
-    document.addEventListener("visibilitychange", welcomeAnimation, {
-      once: true,
-    });
-    return;
-  }
-  const intro = document.createElement("div");
-  intro.className = "sprint-intro";
-  intro.setAttribute("aria-hidden", "true");
-  intro.innerHTML = `<div class="intro-content"><div class="intro-mark"><i></i><i></i><img width="76" height="90" src="assets/sprint.svg" alt=""></div>
- <strong>Sprint Katha</strong><span>By Team Sprint</span></div>`;
-  const dismiss = () => {
-    clearTimeout(timer);
-    intro.remove();
-    window.removeEventListener("pagehide", dismiss);
-    window.removeEventListener("keydown", dismiss);
-    window.removeEventListener("hashchange", dismiss);
-  };
-  intro.addEventListener("click", dismiss);
-  intro.addEventListener("animationend", (e) => {
-    if (e.target === intro) dismiss();
-  });
-  window.addEventListener("pagehide", dismiss);
-  window.addEventListener("keydown", dismiss);
-  window.addEventListener("hashchange", dismiss);
-  document.body.append(intro);
-  const timer = setTimeout(dismiss, 1900);
-}
-welcomeAnimation();
-window.addEventListener("pageshow", (event) => {
-  if (event.persisted) welcomeAnimation();
-});

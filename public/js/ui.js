@@ -1,24 +1,25 @@
+import { tr, language } from "./language.js";
 import { paths } from "./icons.js";
 export const icon = (n, size = 20) =>
-  `<svg aria-hidden="true" class="icon" width="${size}" height="${size}" viewBox="0 0 24 24">${paths[n]}</svg>`;
+  `<svg aria-hidden="true" class="icon${["chevron-right", "chevron-left", "arrow-left", "arrow-right", "arrow-up-right"].includes(n) ? " mirror" : ""}" width="${size}" height="${size}" viewBox="0 0 24 24">${paths[n]}</svg>`;
 export const esc = (value) =>
   String(value).replace(/[<>&"']/g, (c) => "&#" + c.charCodeAt(0) + ";");
 export const btn = (action, content, cls = "", hint = "") =>
-  `<button type="button" data-action="${action}" class="${cls}" ${hint ? 'title="' + esc(hint) + '" aria-label="' + esc(hint) + '"' : ""}>${content}</button>`;
+  `<button type="button" data-action="${action}" class="${cls}" ${hint ? 'title="' + esc(tr(hint)) + '" aria-label="' + esc(tr(hint)) + '"' : ""}>${tr(content)}</button>`;
 export const tool = (action, symbol, hint, cls = "") =>
   btn(action, icon(symbol), "tool " + cls, hint);
 export const themeButton = () =>
-  `<button type="button" class="tool theme-switch" aria-label="Toggle light and dark mode" title="Toggle light and dark mode">${icon("sun", 19)}${icon("moon", 19)}</button>`;
+  `<button type="button" class="tool theme-switch" aria-label="${tr("Toggle light and dark mode")}" title="${tr("Toggle light and dark mode")}">${icon("sun", 19)}${icon("moon", 19)}</button>`;
 export const go = (action, label) =>
-  btn(action, label + icon("arrow-up-right", 16), "link");
+  btn(action, tr(label) + icon("arrow-up-right", 16), "link");
 export const tile = (symbol, col) =>
   `<span class="tile ${col}">${icon(symbol, 21)}</span>`;
 export const empty = (txt, symbol = "inbox") =>
-  `<div class="empty">${icon(symbol, 28)}${esc(txt)}</div>`;
+  `<div class="empty">${icon(symbol, 28)}${esc(tr(txt))}</div>`;
 export const title = (name, control = "") =>
   `<div class="section"><h2>${esc(name)}</h2>${control}</div>`;
-export const pair = (label, content) =>
-  `<div class="pair"><span>${esc(label)}</span><strong>${content}</strong></div>`;
+export const pair = (label, content, literal = false) =>
+  `<div class="pair"><span>${esc(literal ? label : tr(label))}</span><strong>${content}</strong></div>`;
 export const row = (action, name, sub = "", end = "", symbol = "", cls = "") =>
   `<button type="button" class="row ${cls}" data-action="${action}">${symbol}<span class="who">${esc(name)}${sub ? "<small>" + esc(sub) + "</small>" : ""}</span>${end}</button>`;
 export const face = (name, i) =>
@@ -31,11 +32,63 @@ export const face = (name, i) =>
       .join("")
       .toUpperCase(),
   )}</span>`;
-export const fmt = (time, options) =>
-  new Intl.DateTimeFormat("en-US", {
-    timeZone: "Asia/Karachi",
-    ...options,
-  }).format(time);
+// Some browsers fall back to codes such as M12 for ps-PK Gregorian months.
+const pashtoMonths = [
+  "جنوري",
+  "فروري",
+  "مارچ",
+  "اپرېل",
+  "مې",
+  "جون",
+  "جولای",
+  "اګست",
+  "ستمبر",
+  "اکتوبر",
+  "نومبر",
+  "دسمبر",
+];
+const pashtoDays = {
+  Sun: "اتوار",
+  Mon: "ګل",
+  Tue: "نهې",
+  Wed: "شورو",
+  Thu: "زیارت",
+  Fri: "جمعه",
+  Sat: "خالي",
+};
+export function fmt(time, options) {
+  const config = { timeZone: "Asia/Karachi", ...options };
+  if (language === "en")
+    return new Intl.DateTimeFormat("en-US", config).format(time);
+  if (language === "ur")
+    return new Intl.DateTimeFormat("ur-PK", config).format(time);
+  const parts = new Intl.DateTimeFormat("en-GB", {
+    ...config,
+    month: options.month ? "numeric" : undefined,
+    weekday: options.weekday ? "short" : undefined,
+  }).formatToParts(time);
+  const values = Object.fromEntries(
+    parts.map(({ type, value }) => [type, value]),
+  );
+  const date = [
+    values.day && Number(values.day),
+    pashtoMonths[values.month - 1],
+    values.year,
+  ]
+    .filter(Boolean)
+    .join(" ");
+  const clock = values.hour
+    ? values.hour +
+      ":" +
+      values.minute +
+      (values.dayPeriod
+        ? values.dayPeriod.toLowerCase() === "am"
+          ? " له غرمې مخکې"
+          : " له غرمې وروسته"
+        : "")
+    : "";
+  return [pashtoDays[values.weekday], date, clock].filter(Boolean).join("، ");
+}
 export const shortDate = (d) => fmt(d, { month: "short", day: "numeric" });
 export const timeOf = (d) =>
   fmt(d, { hour: "numeric", minute: "2-digit", hour12: true });
@@ -95,7 +148,7 @@ function renderCornerAction(button, page) {
   if (!shortcut || button.dataset.action === shortcut[0]) return;
   const [action, label, symbol] = shortcut;
   button.dataset.action = action;
-  button.setAttribute("aria-label", label);
+  button.setAttribute("aria-label", tr(label));
   button.innerHTML = icon(symbol, 22);
 }
 
@@ -103,35 +156,28 @@ function ownerIcon(owner) {
   return owner ? face(owner, 0) : icon("user", 20);
 }
 function switchTitle(owner) {
-  return owner ? owner + " · Switch business" : "Switch business";
-}
-function businessTag(db, page) {
-  if (!db.name && page === "home")
-    return ["setup", "Set up business", "Set up business"];
-  return db.id
-    ? ["settings", "Account", "Account settings"]
-    : ["welcome", "Local · Sign in", "Sign in"];
+  return owner ? owner + " · " + tr("Switch business") : tr("Switch business");
 }
 function shell(db) {
   const brand = '<img src="assets/sprint.svg" width="30" height="36" alt="">';
   const nav = ([id, label, symbol]) =>
-    btn(id, icon(symbol, 21) + "<span>" + label + "</span>");
-  return `<button data-action="skip" class="skip">Skip to content</button>
- <aside>${btn("home", brand, "mark", "Sprint Katha home")}<nav aria-label="Main">${mainMenu
+    btn(id, icon(symbol, 21) + "<span>" + tr(label) + "</span>");
+  return `<button data-action="skip" class="skip">${tr("Skip to content")}</button>
+ <aside>${btn("home", brand, "mark", "Sprint Katha home")}<nav aria-label="${tr("Main")}">${mainMenu
    .map(nav)
    .join("")}</nav>
  <footer>${footerMenu.map(nav).join("")}${btn("switch", ownerIcon(db.owner), "profile", switchTitle(db.owner))}</footer></aside>
  <div class="shell"><header>
  ${btn("home", brand + "Sprint Katha", "brand")}
- ${btn("switch", '<span class="store">' + icon("store", 18) + "</span><span>Switch business</span>" + icon("chevron-down", 15), "switch", "Switch business")}
- ${btn("search", icon("search", 18) + "<span>Search anything…</span><kbd>Ctrl K</kbd>", "search", "Search")}
+ ${btn("switch", '<span class="store">' + icon("store", 18) + "</span><span>" + tr("Switch business") + "</span>" + icon("chevron-down", 15), "switch", "Switch business")}
+ ${btn("search", icon("search", 18) + "<span>" + tr("Search anything…") + "</span><kbd>Ctrl K</kbd>", "search", "Search")}
  <div class="tools">${themeButton()}${tool("calc", "calculator", "Calculator")}${tool("hide", "eye", "Hide balances")}${tool("alerts", "bell", "Notifications")}${tool("search", "search", "Search", "mobile")}</div>
  </header>
  <main id="main" tabindex="-1"><p class="warning" hidden>Storage unavailable. Changes will be lost when this tab closes.</p>
   <div id="sync-status" role="status" hidden><span></span>${btn("sync", "Retry now")}</div>
   <div id="home-intro" hidden>${heading(db, "home")}${quickLinks()}</div>
   <div id="page-content"></div></main></div>
- <nav class="bottom" aria-label="Mobile">${bottomMenu.map((n) => nav(n)).join("")}</nav>
+ <nav class="bottom" aria-label="${tr("Mobile")}">${bottomMenu.map((n) => nav(n)).join("")}</nav>
  <button type="button" class="fab" hidden></button>`;
 }
 
@@ -165,7 +211,7 @@ export function renderLayout(root, content, page, db, hidden, unread, canSave) {
     profile.innerHTML = ownerIcon(db.owner);
   }
   const privacy = root.querySelector("header [data-action=hide]");
-  const label = hidden ? "Show balances" : "Hide balances";
+  const label = tr(hidden ? "Show balances" : "Hide balances");
   if (privacy.title !== label) {
     privacy.innerHTML = icon(hidden ? "eye-off" : "eye");
     privacy.title = label;
@@ -178,13 +224,7 @@ export function renderLayout(root, content, page, db, hidden, unread, canSave) {
   const intro = root.querySelector("#home-intro");
   intro.hidden = page !== "home";
   if (!intro.hidden) {
-    intro.querySelector("h1").textContent = db.name || "Home";
-    const tag = intro.querySelector(".tag");
-    const [action, label, hint] = businessTag(db, "home");
-    tag.textContent = label;
-    tag.dataset.action = action;
-    tag.title = hint;
-    tag.setAttribute("aria-label", tag.title);
+    intro.querySelector("h1").textContent = db.name || tr("Home");
   }
   if (content !== previousContent) {
     root.querySelector("#page-content").innerHTML = content;
@@ -193,18 +233,21 @@ export function renderLayout(root, content, page, db, hidden, unread, canSave) {
 }
 export function heading(db, page, cta = "") {
   const name = menu.find((x) => x[0] === page)?.[1];
-  const [action, label, hint] = businessTag(db, page);
+
   const subtitle =
     page === "home" ? dateLine() : db.name ? "<p>" + esc(db.name) + "</p>" : "";
-  return `<div class="heading"><div><div class="name"><h1>${esc(page === "home" && db.name ? db.name : name)}</h1>${btn(action, label, "tag", hint)}</div>${subtitle}</div>${cta}</div>`;
+  return `<div class="heading"><div><div class="name"><h1>${esc(page === "home" && db.name ? db.name : tr(name))}</h1></div>${subtitle}</div>${cta}</div>`;
 }
 function quickLinks() {
-  return `<section class="quick">${title("Quick links", '<div class="inline">' + btn("scan", icon("scan", 18) + "Sprint Camera", "link camera-link") + go("more", "All tools") + "</div>")}<div class="links">${actions.map(([id, label, , col]) => btn(id, '<img src="assets/' + id + '.svg" alt="">' + icon("arrow-up-right", 17) + "<span>" + label + "</span>", "shortcut " + col)).join("")}</div></section>`;
+  return `<section class="quick">${title(tr("Quick links"), '<div class="inline">' + btn("scan", icon("scan", 18) + tr("Sprint Camera"), "link camera-link") + go("more", "All tools") + "</div>")}<div class="links"></div></section>`;
 }
 export function graph(series, hide) {
   if (hide)
     return (
-      '<div class="plot empty">' + icon("eye-off") + "Balances hidden</div>"
+      '<div class="plot empty">' +
+      icon("eye-off") +
+      tr("Balances hidden") +
+      "</div>"
     );
   const values = series.map((s) => s.amount),
     low = Math.min(...values),
@@ -226,11 +269,11 @@ export function graph(series, hide) {
       .join("");
   const last = points.at(-1)[1];
   return `<div class="plot">
- <div class="curve" id="curve" tabindex="0" role="slider" aria-label="Cash in hand by day" aria-valuemin="1" aria-valuemax="${series.length}" aria-valuenow="${series.length}">
+ <div class="curve" id="curve" tabindex="0" role="slider" aria-label="${tr("Cash in hand by day")}" aria-valuemin="1" aria-valuemax="${series.length}" aria-valuenow="${series.length}">
  <svg preserveAspectRatio="none" viewBox="0 0 600 146" aria-hidden="true"><defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#a18aff" stop-opacity=".43"/><stop offset="1" stop-color="#9976ef" stop-opacity="0"/></linearGradient></defs>
  ${[20, 68, 116].map((y) => '<path d="M0 ' + y + 'h600" class="grid-line" stroke="#ffffff20" stroke-dasharray="3 5"/>').join("")}<path d="${d}V146H0Z" fill="url(#shade)"/><path d="${d}" class="trend-line" pathLength="1" stroke="#b69aff" stroke-width="3" vector-effect="non-scaling-stroke" fill="none"/></svg>
  <b style="top:${(last * 100) / 146}%"></b><output></output></div>
- <div class="ticks">${Array.from({ length: 7 }, (_, i) => "<span>" + (i === 6 ? "Today" : shortDate(series[Math.round((i * (series.length - 1)) / 6)].time)) + "</span>").join("")}</div></div>`;
+ <div class="ticks">${Array.from({ length: 7 }, (_, i) => "<span>" + (i === 6 ? tr("Today") : shortDate(series[Math.round((i * (series.length - 1)) / 6)].time)) + "</span>").join("")}</div></div>`;
 }
 export function bindGraph(series, money) {
   const el = document.getElementById("curve");

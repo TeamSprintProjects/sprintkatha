@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 import {
   actions,
   btn,
@@ -83,17 +84,18 @@ export const directory = [
 
 const artwork = (key) =>
   `<img alt="" width="132" height="112" src="assets/${key}.${key === "shop" ? "webp" : "svg"}">`;
-const previewLabel = '<span class="tag preview-label">Design preview</span>';
+const previewLabel = () =>
+  `<span class="tag preview-label">${tr("Design preview")}</span>`;
 
 export function toolPage(db) {
   return (
-    heading(db, "tools", previewLabel) +
-    `<section class="tool-grid" aria-label="Business tools">${directory
+    heading(db, "tools", previewLabel()) +
+    `<section class="tool-grid" aria-label="${tr("Business tools")}">${directory
       .map(([key, name, , description, color]) =>
         btn(
           "preview:" + key,
           `<span class="tool-art">${artwork(key)}</span>
-      <span class="tool-copy"><strong>${name}</strong>${icon("arrow-up-right", 17)}<span>${description}</span></span>`,
+      <span class="tool-copy"><strong>${tr(name)}</strong>${icon("arrow-up-right", 17)}<span>${tr(description)}</span></span>`,
           "tool-card " + color,
         ),
       )
@@ -106,31 +108,38 @@ export function toolPreview(key, show) {
   if (!item) return;
   const [, name, , description, color, prompt, ...options] = item;
   show(
-    name,
+    tr(name),
     `<div class="feature-preview ${color}">
     <div class="tool-art">${artwork(key)}</div>
-    <h3>${prompt}</h3>
-    <ul>${options.map((label) => `<li>${label}</li>`).join("")}</ul>
-    <p>${description} This tool is a design preview.</p></div>` +
+    <h3>${tr(prompt)}</h3>
+    <ul>${options.map((label) => `<li>${tr(label)}</li>`).join("")}</ul>
+    <p>${tr(description)} ${tr("This tool is a design preview.")}</p></div>` +
       btn("close", "Done", "primary"),
   );
 }
 
 export function findTool(show) {
   show(
-    "Find a tool",
-    '<input aria-label="Search tools" id="find-tool" type="search" placeholder="Search tools…"><div id="tool-matches"></div>',
+    tr("Find a tool"),
+    '<input aria-label="' +
+      tr("Search tools") +
+      '" id="find-tool" type="search" placeholder="' +
+      tr("Search tools…") +
+      '"><div id="tool-matches"></div>',
   );
   const input = document.getElementById("find-tool");
   const results = document.getElementById("tool-matches");
   const draw = () => {
     results.innerHTML =
       directory
-        .filter(([, name]) => match(name, input.value))
+        .filter(
+          ([, name]) =>
+            match(name, input.value) || match(tr(name), input.value),
+        )
         .map(([id, name, symbol, , color]) =>
           row(
             "preview:" + id,
-            name,
+            tr(name),
             "",
             icon("chevron-right", 16),
             tile(symbol, color),
@@ -144,15 +153,15 @@ export function findTool(show) {
 
 export function installmentPage(db) {
   return (
-    heading(db, "installments", previewLabel) +
+    heading(db, "installments", previewLabel()) +
     `
     <section class="card plan-intro">
       <div class="tool-art violet">${artwork("installments")}</div>
-      <div><h2>Plan a sale in installments</h2>
-      <p>Preview how to split a customer’s bill into scheduled payments. No payments or plans will be saved.</p>
-      ${btn("new-plan", icon("calendar-plus", 18) + "Preview new plan", "primary")}</div>
+      <div><h2>${tr("Plan a sale in installments")}</h2>
+      <p>${tr("Preview how to split a customer’s bill into scheduled payments. No payments or plans will be saved.")}</p>
+      ${btn("new-plan", icon("calendar-plus", 18) + tr("Preview new plan"), "primary")}</div>
     </section>
-    <section class="card plan-steps"><h2>Payment schedule</h2>
+    <section class="card plan-steps"><h2>${tr("Payment schedule")}</h2>
     <ol>${[
       ["users", "Customer", "Choose a customer and a bill."],
       ["hand-coins", "Down payment", "Enter the amount paid upfront."],
@@ -164,7 +173,7 @@ export function installmentPage(db) {
     ]
       .map(
         ([symbol, label, hint]) =>
-          `<li>${tile(symbol, "violet")}<div><h3>${label}</h3><p>${hint}</p></div></li>`,
+          `<li>${tile(symbol, "violet")}<div><h3>${tr(label)}</h3><p>${tr(hint)}</p></div></li>`,
       )
       .join("")}</ol></section>`
   );
@@ -172,7 +181,7 @@ export function installmentPage(db) {
 
 export function planPreview() {
   return (
-    `<p>Design preview only. Nothing will be saved.</p>
+    `<p>${tr("Design preview only. Nothing will be saved.")}</p>
     <div class="plan-fields">${[
       ["Customer", "Select a customer", "users"],
       ["Bill", "Choose a bill", "receipt-text"],
@@ -182,7 +191,7 @@ export function planPreview() {
     ]
       .map(
         ([label, placeholder, symbol]) =>
-          `<div>${label}<span>${icon(symbol, 17)}${placeholder}</span></div>`,
+          `<div>${tr(label)}<span>${icon(symbol, 17)}${tr(placeholder)}</span></div>`,
       )
       .join("")}</div>` + btn("close", "Done", "primary")
   );
@@ -190,11 +199,15 @@ export function planPreview() {
 
 export function moreMenu() {
   const links = (items) =>
-    `<div class="more-grid">${items.map(([id, label, symbol]) => btn(id, icon(symbol, 19) + `<span>${label}</span>`)).join("")}</div>`;
+    `<div class="more-grid">${items.map(([id, label, symbol]) => btn(id, icon(symbol, 19) + `<span>${tr(label)}</span>`)).join("")}</div>`;
   return (
-    '<div class="more-menu"><h3>Quick links</h3>' +
+    '<div class="more-menu"><h3>' +
+    tr("Quick links") +
+    "</h3>" +
     links([["scan", "Sprint Camera", "scan"], ...actions]) +
-    "<h3>Business</h3>" +
+    "<h3>" +
+    tr("Business") +
+    "</h3>" +
     links([...mainMenu, ["calc", "Calculator", "calculator"]]) +
     '<div class="more-sections">' +
     links(footerMenu) +

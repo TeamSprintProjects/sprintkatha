@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 import { businessTypes } from "./catalog.js";
 import { esc, icon, themeButton } from "./ui.js";
 
@@ -34,19 +35,19 @@ const placeholders = {
 };
 function field([id, label, symbol, hint, max]) {
   if (id === "logo")
-    return `<div class="entry-step" data-step="logo" hidden><h2>${label}</h2>
- <label class="logo-drop">${icon(symbol, 26)}<span><strong>Choose a logo</strong><small>PNG, JPG or WebP · Optional</small></span>
+    return `<div class="entry-step" data-step="logo" hidden><h2>${tr(label)}</h2>
+ <label class="logo-drop">${icon(symbol, 26)}<span><strong>${tr("Choose a logo")}</strong><small>${tr("PNG, JPG or WebP · Optional")}</small></span>
  <input aria-label="Business logo" type="file" id="setup-logo" accept="image/png,image/jpeg,image/webp"></label>
- <button id="remove-logo" type="button" hidden>Remove logo</button>
+ <button id="remove-logo" type="button" hidden>${tr("Remove logo")}</button>
  <p id="logo-error" role="alert"></p></div>`;
   const input = Array.isArray(hint)
-    ? `<select id="setup-${id}">${id === "type" ? '<option value="">Select business type</option>' : ""}${hint.map((x) => `<option>${esc(x)}</option>`).join("")}</select>`
-    : `<input id="setup-${id}" type="${id === "phone" ? "tel" : "text"}" maxlength="${max}" placeholder="${hint}" autocomplete="off">`;
-  return `<div class="entry-step" data-step="${id}" hidden><label for="setup-${id}">${label}</label><div class="setup-input">${icon(symbol, 20)}${input}</div></div>`;
+    ? `<select id="setup-${id}">${id === "type" ? '<option value="">' + tr("Select business type") + "</option>" : ""}${hint.map((x) => `<option value="${esc(x)}">${esc(tr(x))}</option>`).join("")}</select>`
+    : `<input id="setup-${id}" type="${id === "phone" ? "tel" : "text"}" maxlength="${max}" placeholder="${tr(hint)}" autocomplete="off">`;
+  return `<div class="entry-step" data-step="${id}" hidden><label for="setup-${id}">${tr(label)}</label><div class="setup-input">${icon(symbol, 20)}${input}</div></div>`;
 }
 function businessCard() {
   const text = (id) =>
-    `<span dir="auto" data-value="${id}">${placeholders[id]}</span>`;
+    `<span dir="auto" data-value="${id}">${tr(placeholders[id])}</span>`;
   return `<section class="sprint-card" aria-label="Sprint business card">
  <svg class="guilloche" viewBox="0 0 500 260" preserveAspectRatio="none" aria-hidden="true">
  ${Array.from({ length: 31 }, (_, i) => `<path d="M${125 + i * 5} 280 C${470 - i * 4} ${215 - i * 4} ${335 + i * 9} ${155 - i * 7} 546 ${-10 + i * 6}" />`).join("")}
@@ -71,9 +72,9 @@ export async function mountSetup(host, brand) {
     if (location.hash !== route) return;
     // Never turn a failed account lookup into a local-only business.
     host.innerHTML = `<section class="card unavailable">
-    <h1>Business setup</h1><p class="notice" role="alert">${esc(error.message)}</p>
-    <button type="button" class="primary">Retry</button>
-    <a href="#login" class="secondary">Back to sign in</a></section>`;
+    <h1>${tr("Business setup")}</h1><p class="notice" role="alert">${esc(error.message)}</p>
+    <button type="button" class="primary">${tr("Retry")}</button>
+    <a href="#login" class="secondary">${tr("Back to sign in")}</a></section>`;
     host.querySelector("button").onclick = () => location.reload();
     return;
   }
@@ -89,19 +90,19 @@ export async function mountSetup(host, brand) {
   const existing = edit ? current.profile || {} : {};
 
   host.innerHTML = `<div class="welcome-shell setup-shell">
- <div class="welcome-bar">${brand}<div class="top-actions">${themeButton()}<a class="back" href="#home">${current.name ? "Open dashboard" : "Skip setup"}${icon("arrow-right", 16)}</a></div></div>
+ <div class="welcome-bar">${brand}<div class="top-actions">${themeButton()}<a class="back" href="#home">${current.name ? tr("Open dashboard") : tr("Skip setup")}${icon("arrow-right", 16)}</a></div></div>
  <main class="setup">
- <div class="setup-heading"><h1>Business setup</h1><button class="tag" id="read-card">${icon("scan", 16)} Scan card</button></div>
+ <div class="setup-heading"><h1>${tr("Business setup")}</h1><button class="tag" id="read-card">${icon("scan", 16)} ${tr("Scan card")}</button></div>
  ${businessCard()}
  <div class="setup-form">
  <div class="progress-head"><span aria-live="polite" id="step-counter"></span><span class="step-track">${steps.map(() => "<i></i>").join("")}</span></div>
  ${steps.map(field).join("")}
- <div class="entry-step review" hidden><h2>Your card is ready</h2><p>Check your details before saving your business card.</p></div>
- <div class="step-actions"><button type="button" class="secondary" id="previous">${icon("arrow-left", 18)} Back</button>
- <button type="button" class="primary" id="next"><span>Next</span>${icon("arrow-right", 18)}</button>
- <button class="primary" type="button" id="finish" hidden>Save business ${icon("arrow-right", 17)}</button></div>
+ <div class="entry-step review" hidden><h2>${tr("Your card is ready")}</h2><p>${tr("Check your details before saving your business card.")}</p></div>
+ <div class="step-actions"><button type="button" class="secondary" id="previous">${icon("arrow-left", 18)} ${tr("Back")}</button>
+ <button type="button" class="primary" id="next"><span>${tr("Next")}</span>${icon("arrow-right", 18)}</button>
+ <button class="primary" type="button" id="finish" hidden>${tr("Save business")} ${icon("arrow-right", 17)}</button></div>
  </div>
- <p class="setup-hint">${icon("monitor", 15)}${live.user ? "Saved to your account when you finish." : "Local records stay on this device."}</p>
+ <p class="setup-hint">${icon("monitor", 15)}${live.user ? tr("Saved to your account when you finish.") : tr("Local records stay on this device.")}</p>
  </main></div>`;
   const $ = (s) => host.querySelector(s);
   const fields = Array.from(host.querySelectorAll(".entry-step"));
@@ -117,11 +118,12 @@ export async function mountSetup(host, brand) {
     fields.forEach((el, i) => (el.hidden = i !== step));
     bars.forEach((el, i) => el.classList.toggle("filled", i <= step));
     $("#step-counter").textContent = done
-      ? "Review"
-      : `Step ${step + 1} of ${steps.length}`;
+      ? tr("Review")
+      : tr("Step") + " " + (step + 1) + " / " + steps.length;
     $("#next").hidden = done;
     $("#finish").hidden = !done;
-    $("#next span").textContent = step === steps.length - 1 ? "Review" : "Next";
+    $("#next span").textContent =
+      step === steps.length - 1 ? tr("Review") : tr("Next");
     if (focus)
       (done ? $("#finish") : fields[step].querySelector("input,select")).focus({
         preventScroll: true,
@@ -133,7 +135,9 @@ export async function mountSetup(host, brand) {
       const output = $('[data-value="' + id + '"]');
       const value = input.value.trim();
       output.textContent =
-        id === "currency" ? value.slice(0, 3) : value || placeholders[id];
+        id === "currency"
+          ? value.slice(0, 3)
+          : (id === "type" ? tr(value) : value) || tr(placeholders[id]);
       output.title = output.textContent;
     };
     input.addEventListener("input", draw);
@@ -157,7 +161,7 @@ export async function mountSetup(host, brand) {
     picture.hidden = remove.hidden = true;
     picture.removeAttribute("src");
     $(".logo-place svg").style.display = "";
-    $(".logo-drop strong").textContent = "Choose a logo";
+    $(".logo-drop strong").textContent = tr("Choose a logo");
     $("#logo-error").textContent = "";
   }
   remove.onclick = clearLogo;
@@ -248,7 +252,7 @@ export async function mountSetup(host, brand) {
       const read = (id) => $("#setup-" + id).value.trim();
       if (!read("name") || !read("owner")) {
         move(read("name") ? 1 : 0);
-        throw Error("Business and owner names are required.");
+        throw Error(tr("Business and owner names are required."));
       }
       let logo = "";
       if (!picture.hidden) {

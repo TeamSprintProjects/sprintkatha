@@ -1,18 +1,19 @@
+import { tr } from "./language.js";
 import { request } from "./session.js";
 
 export const firebaseForm = (link = false) => `
-<h1>${link ? "Link Firebase" : "Email sign-in"}</h1>
-<p class="subtitle" id="firebase-message" role="status">${link ? "Use Google or a verified email to add Firebase to this account." : "Use your verified email and password."}</p>
+<h1>${link ? "Link Firebase" : tr("Email sign-in")}</h1>
+<p class="subtitle" id="firebase-message" role="status">${link ? "Use Google or a verified email to add Firebase to this account." : tr("Use your verified email and password.")}</p>
 <form class="firebase-form">
-<label class="phone-label" for="fb-email">Email</label>
+<label class="phone-label" for="fb-email">${tr("Email")}</label>
 <div class="phone-field"><input type="email" name="email" id="fb-email" required maxlength="254" autocomplete="username"></div>
 <div id="password-group">
-<label class="phone-label" for="fb-password">Password</label>
+<label class="phone-label" for="fb-password">${tr("Password")}</label>
 <div class="phone-field"><input name="password" id="fb-password" type="password" required maxlength="128" autocomplete="current-password"></div>
 </div>
-<button class="choice phone" disabled>Sign in</button>
+<button class="choice phone" disabled>${tr("Sign in")}</button>
 </form>
-<div class="auth-links"><button class="link" data-mode="create">Create account</button><button class="link" data-mode="reset">Forgot password?</button></div>
+<div class="auth-links"><button class="link" data-mode="create">${tr("Create account")}</button><button class="link" data-mode="reset">${tr("Forgot password?")}</button></div>
 ${link ? '<button class="choice google" id="firebase-google" disabled>Link Google</button>' : ""}`;
 
 const messages = {
@@ -60,35 +61,39 @@ export function mountFirebase(sdk, screen, proceed) {
       create = mode === "create";
     box.textContent = "";
     heading.textContent = reset
-      ? "Reset password"
+      ? tr("Reset password")
       : create
-        ? "Create account"
+        ? tr("Create account")
         : link
           ? "Link Firebase"
-          : "Email sign-in";
+          : tr("Email sign-in");
     form.password.value = "";
     form.password.disabled = reset;
     form.password.autocomplete = create ? "new-password" : "current-password";
     form.password.minLength = create ? 12 : 1;
     form.querySelector("#password-group").hidden = reset;
     submit.textContent = reset
-      ? "Send reset email"
+      ? tr("Send reset email")
       : create
-        ? "Create account"
+        ? tr("Create account")
         : link
           ? "Link email"
-          : "Sign in";
+          : tr("Sign in");
     switches[0].textContent =
-      create || reset ? "Back to sign in" : "Create account";
+      create || reset ? tr("Back to sign in") : tr("Create account");
     switches[0].dataset.mode = create || reset ? "sign-in" : "create";
     switches[1].hidden = reset || create;
     message.textContent = create
-      ? "Use at least 12 characters. We’ll send a verification link before you can sign in."
+      ? tr(
+          "Use at least 12 characters. We’ll send a verification link before you can sign in.",
+        )
       : reset
-        ? "Verify ownership of your email with a one-time link. You’ll choose a new password after opening it."
+        ? tr(
+            "Verify ownership of your email with a one-time link. You’ll choose a new password after opening it.",
+          )
         : link
           ? "Sign in to the Firebase account you want to link."
-          : "Use your verified email and password.";
+          : tr("Use your verified email and password.");
   }
   const buttons = [...switches, google, submit].filter(Boolean);
   function lock(busy) {

@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 // Display recorded sales using the original prices, payment split and entry ID.
 // The same money formatter applies the business currency and balance privacy.
 import { btn, esc, fmt, icon, match, pair, timeOf } from "./ui.js";
@@ -20,7 +21,7 @@ export function matchesBill(t, query, filter, reversed) {
 function status(t, reversed) {
   const label = reversed ? "Reversed" : t.method;
   const color = reversed ? "bad" : label === "Cash" ? "good" : "accent";
-  return `<span class="bill-status ${color}">${esc(label)}</span>`;
+  return `<span class="bill-status ${color}">${esc(tr(label))}</span>`;
 }
 
 export function billRow(t, index, reversed, money) {
@@ -28,7 +29,7 @@ export function billRow(t, index, reversed, money) {
   return btn(
     "entry:" + index,
     `<span class="bill-symbol">${icon("receipt-text", 19)}</span>
-    <span class="who">Bill #${esc(t.bill)}<small>${esc(t.name)}</small></span>
+    <span class="who">${tr("Bill")} #${esc(t.bill)}<small>${esc(t.name)}</small></span>
     ${status(t, reversed)}
     <span class="amount">${money(t.cash + t.delta)}<small>${when} · ${timeOf(t.time)}</small></span>
     ${icon("chevron-right", 15)}`,
@@ -57,6 +58,6 @@ export function receipt(t, business, number, reversed, money) {
     ${pair("Added to khata", money(t.delta))}
     ${reversed ? pair("Original payment", esc(t.method)) : ""}
     ${t.description ? pair("Note", esc(t.description)) : ""}
-    <p class="receipt-reference">Entry #${number} · ${esc(t.note)}</p>
+    <p class="receipt-reference">${tr("Entry")} #${number} · ${esc(t.note)}</p>
   </article>`;
 }

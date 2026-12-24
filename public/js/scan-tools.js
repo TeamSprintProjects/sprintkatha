@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 import { esc, btn, icon, pair, go } from "./ui.js";
 import { camera } from "./camera.js";
 import { contactsFromText, stockIndex } from "./extract.js";
@@ -5,10 +6,10 @@ import { preference, request } from "./session.js";
 import { startGoogle, qr } from "./access.js";
 const $ = (s) => document.querySelector(s);
 export const scanButton = (mode = "auto", text = "Sprint Camera") =>
-  btn("scan:" + mode, icon("scan", 18) + text, "secondary scanner");
+  btn("scan:" + mode, icon("scan", 18) + tr(text), "secondary scanner");
 export const choice = (id, label, options, value) =>
   "<label>" +
-  label +
+  tr(label) +
   '<select name="' +
   id +
   '">' +
@@ -20,7 +21,7 @@ export const choice = (id, label, options, value) =>
         '" ' +
         (k === value ? "selected" : "") +
         ">" +
-        esc(v) +
+        esc(tr(v)) +
         "</option>",
     )
     .join("") +
@@ -334,7 +335,11 @@ export function tools({
           { off: "Exclude ID numbers", on: "Fill for review with permission" },
           preference("cnic") || "off",
         ) +
-        '<p class="notice">Saving a CNIC adds it to the contact and your JSON backups. Only collect it with consent.</p>',
+        '<p class="notice">' +
+        tr(
+          "Saving a CNIC adds it to the contact and your JSON backups. Only collect it with consent.",
+        ) +
+        "</p>",
       "Save preferences",
       (d) => {
         for (const key in d) preference(key, d[key]);

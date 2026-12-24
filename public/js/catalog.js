@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 // Examples for picking a product name. Never seed quantities or selling prices.
 export const catalog = {
   "Retail shop": [
@@ -247,7 +248,7 @@ export const businessTypes = Object.keys(catalog);
 export function suggestItems(host, type, stock, input) {
   const select = host.querySelector("select"),
     options = host.querySelector(".suggestions");
-  for (const name of businessTypes) select.add(new Option(name, name));
+  for (const name of businessTypes) select.add(new Option(tr(name), name));
   select.value = businessTypes.includes(type) ? type : "Retail shop";
   function draw() {
     options.replaceChildren();

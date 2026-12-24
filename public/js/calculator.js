@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 import { btn } from "./ui.js";
 const $ = (s) => document.querySelector(s);
 let calc;
@@ -36,7 +37,7 @@ function calculate(k) {
 }
 export function calculator(show) {
   show(
-    "Calculator",
+    tr("Calculator"),
     '<div class="calcOutput"><small id="equation"></small><div id="output"></div></div><div class="keypad">' +
       [
         "AC",

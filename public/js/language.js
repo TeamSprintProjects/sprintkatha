@@ -1,0 +1,28 @@
+import { preference } from "./session.js";
+import { labels } from "./translations.js";
+
+export const languages = {
+  en: "English",
+  ur: "اردو",
+  ps: "پښتو (خیبر پښتونخوا)",
+};
+export let language;
+function apply(value) {
+  language = Object.hasOwn(languages, value) ? value : "en";
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = language === "en" ? "en" : language + "-PK";
+    document.documentElement.dir = language === "en" ? "ltr" : "rtl";
+  }
+}
+apply(preference("language"));
+
+export function changeLanguage(value) {
+  apply(value);
+  preference("language", language);
+}
+
+// Translate interface copy at the point of display. Ledger values stay unchanged.
+export function tr(label) {
+  if (language === "en" || !Object.hasOwn(labels, label)) return label;
+  return labels[label][language === "ur" ? 0 : 1];
+}

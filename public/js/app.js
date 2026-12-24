@@ -1,3 +1,10 @@
+import {
+  customize,
+  displaySettings,
+  renderHome,
+  visible,
+} from "./customize.js";
+import { changeLanguage, tr } from "./language.js";
 import { suggestItems } from "./catalog.js";
 import { billFilters, billRow, matchesBill, receipt } from "./bills.js";
 import {
@@ -75,7 +82,7 @@ let db,
   query = "";
 function message(text) {
   clearTimeout(timer);
-  $("#toast").textContent = text;
+  $("#toast").textContent = tr(text);
   timer = setTimeout(() => ($("#toast").textContent = ""), 3200);
 }
 function current() {
@@ -83,7 +90,10 @@ function current() {
   stats = summary(db);
   stats.reversed = reversedNumbers(db);
   stats.indices = new Map(db.entries.map((t, i) => [t, i]));
-  series = history(db, period);
+  series =
+    page === "reports" || (page === "home" && visible("trend"))
+      ? history(db, period)
+      : [];
 }
 function lock(value) {
   busy = value;
@@ -172,7 +182,7 @@ function showSyncStatus() {
   box.querySelector("span").textContent = syncIssue;
   const button = box.querySelector("button");
   button.disabled = polling;
-  button.textContent = polling ? "Checking…" : "Retry now";
+  button.textContent = tr(polling ? "Checking…" : "Retry now");
 }
 function setSyncIssue(error) {
   syncIssue = !error
@@ -341,14 +351,15 @@ const amount = (n, sub = "", cls = "", sign = false) =>
   cls +
   '">' +
   money(n, sign) +
-  (sub ? "<small>" + esc(sub) + "</small>" : "") +
+  (sub ? "<small>" + esc(tr(sub)) + "</small>" : "") +
   "</span>";
-const primary = (a, t, s = "plus") => btn(a, icon(s, 18) + esc(t), "primary");
+const primary = (a, t, s = "plus") =>
+  btn(a, icon(s, 18) + esc(tr(t)), "primary");
 const card = (name, body, control = "") =>
-  '<section class="card">' + title(name, control) + body + "</section>";
+  '<section class="card">' + title(tr(name), control) + body + "</section>";
 const modeLabel = () =>
   state.user
-    ? (db.name ? "Saved to " + db.name : "Saved to your account") +
+    ? (db.name ? tr("Saved to") + " " + db.name : tr("Saved to your account")) +
       " · " +
       state.user.email
     : state.temporary
@@ -356,18 +367,20 @@ const modeLabel = () =>
       : "Saved only in this browser";
 const dueLabel = (p) =>
   p.due && p.balance
-    ? "Due " + shortDate(Date.parse(p.due + "T12:00:00+05:00"))
+    ? tr("Due") + " " + shortDate(Date.parse(p.due + "T12:00:00+05:00"))
     : "";
 const openBalance = (p) =>
-  p.balance ? (p.supplier ? "To pay" : "To receive") : "Settled";
+  tr(p.balance ? (p.supplier ? "To pay" : "To receive") : "Settled");
 function partyRow(p, overdue = false) {
   const late = stats.overdue.includes(p);
   const sub = late
     ? Math.round((Date.parse(dayKey(Date.now())) - Date.parse(p.due)) / DAY) +
-      "d overdue"
+      tr("d overdue")
     : p.phone ||
       dueLabel(p) ||
-      (p.last ? "Last entry · " + shortDate(p.last) : "Opening balance");
+      (p.last
+        ? tr("Last entry") + " · " + shortDate(p.last)
+        : tr("Opening balance"));
   return row(
     "party:" + p.id,
     p.name,
@@ -393,9 +406,9 @@ function transaction(t) {
   return row(
     "entry:" + stats.indices.get(t),
     t.name,
-    t.note + (isReversed(t) ? " · Reversed" : ""),
+    t.note + (isReversed(t) ? " · " + tr("Reversed") : ""),
     '<span class="method">' +
-      esc(t.method) +
+      esc(tr(t.method)) +
       "</span>" +
       amount(
         val,
@@ -413,15 +426,16 @@ function trend() {
   const change = state.hidden
     ? ""
     : stats.net === 0
-      ? '<span class="quiet">No change today</span>'
-      : `<span class="${stats.net < 0 ? "bad" : "good"}">${icon(stats.net < 0 ? "trending-down" : "trending-up", 17)}${money(stats.net, true)} today</span>`;
+      ? '<span class="quiet">' + tr("No change today") + "</span>"
+      : `<span class="${stats.net < 0 ? "bad" : "good"}">${icon(stats.net < 0 ? "trending-down" : "trending-up", 17)}${money(stats.net, true)} ${tr("today")}</span>`;
   const chart =
     !state.hidden && !db.entries.length
       ? '<div class="plot empty">' +
         icon("chart-no-axes-combined", 24) +
-        "Your cash history will appear here.</div>"
+        tr("Your cash history will appear here.") +
+        "</div>"
       : graph(series, state.hidden);
-  return `<section class="card trend"><div class="section"><span>Cash in hand</span>${btn("period", "Last " + period + " days" + icon("chevron-down", 15), "period")}</div>
+  return `<section class="card trend"><div class="section"><span>${tr("Cash in hand")}</span>${btn("period", tr("Last " + period + " days") + icon("chevron-down", 15), "period")}</div>
     <div class="fig">${money(stats.cash)}${change}</div>${chart}</section>`;
 }
 function khata() {
@@ -434,8 +448,8 @@ function khata() {
       const count = list.filter((x) => x.balance > 0).length;
       return row(
         id,
-        name,
-        count + " " + (count === 1 ? id.slice(0, -1) : id),
+        tr(name),
+        count + " " + tr(count === 1 ? id.slice(0, -1) : id),
         money(n),
         tile(id === "customers" ? "arrow-down-left" : "arrow-up-right", color),
         "sumrow",
@@ -464,36 +478,55 @@ function recentBills() {
     if (recent.length === 2) break;
   }
   return `<section class="card recent-bills">
-    ${title("Recent bills", go("bills", "All bills"))}
+    ${title(tr("Recent bills"), go("bills", "All bills"))}
     ${
       recent.length
         ? '<div class="bill-preview">' + recent.join("") + "</div>"
-        : '<div class="first-bill"><p>No sales recorded yet.</p>' +
+        : '<div class="first-bill"><p>' +
+          tr("No sales recorded yet.") +
+          "</p>" +
           primary("bill", "New bill") +
           "</div>"
     }
   </section>`;
 }
 function dashboard() {
-  return (
-    '<div class="grid">' +
-    trend() +
-    '<section class="card summary">' +
-    title("Khata summary", tool("reports", "arrow-up-right", "View reports")) +
-    khata() +
-    "</section>" +
-    recentBills() +
-    card("Recent transactions", recent(), go("cash", "View all")) +
-    card(
-      "Overdue",
-      stats.overdue
-        .slice(0, 3)
-        .map((x) => partyRow(x, true))
-        .join("") || empty("No overdue customers", "circle-check"),
-      go("reminders", "View all"),
-    ) +
-    "</div>"
-  );
+  const panels = [
+    ["trend", trend],
+    [
+      "summary",
+      () =>
+        '<section class="card summary">' +
+        title(
+          tr("Khata summary"),
+          tool("reports", "arrow-up-right", "View reports"),
+        ) +
+        khata() +
+        "</section>",
+    ],
+    ["bills", recentBills],
+    [
+      "entries",
+      () => card("Recent transactions", recent(), go("cash", "View all")),
+    ],
+    [
+      "overdue",
+      () =>
+        card(
+          "Overdue",
+          stats.overdue
+            .slice(0, 3)
+            .map((x) => partyRow(x, true))
+            .join("") || empty("No overdue customers", "circle-check"),
+          go("reminders", "View all"),
+        ),
+    ],
+  ];
+  const content = panels
+    .filter(([key]) => visible(key))
+    .map(([, draw]) => draw())
+    .join("");
+  return content ? '<div class="grid home-grid">' + content + "</div>" : "";
 }
 function counts(items) {
   return (
@@ -502,7 +535,7 @@ function counts(items) {
       .map(
         ([label, val, col]) =>
           '<div class="card"><p>' +
-          esc(label) +
+          esc(tr(label)) +
           '</p><strong class="' +
           (col || "") +
           '">' +
@@ -559,7 +592,7 @@ function lists() {
           ? row(
               "product:" + i,
               p.name,
-              p.qty + " in stock",
+              p.qty + " " + tr("in stock"),
               amount(p.price, "Per unit", p.qty < 5 ? "bad" : ""),
               tile("package", p.qty < 5 ? "orange" : "violet"),
             )
@@ -604,7 +637,7 @@ function listPage() {
     control =
       '<div class="inline">' +
       primary("in", "Cash in", "arrow-down-left") +
-      btn("out", icon("arrow-up-right", 18) + "Cash out", "secondary") +
+      btn("out", icon("arrow-up-right", 18) + tr("Cash out"), "secondary") +
       "</div>";
     metrics = [
       ["Cash in hand", money(stats.cash)],
@@ -638,15 +671,17 @@ function listPage() {
   const search =
     '<label class="find">' +
     icon("search", 18) +
-    '<input type="search" id="listSearch" placeholder="Search…" ' +
+    '<input type="search" id="listSearch" placeholder="' +
+    tr("Search…") +
+    '" ' +
     (page === "bills"
-      ? 'aria-label="Search by bill, customer or item" '
-      : 'aria-label="Search list" ') +
+      ? 'aria-label="' + tr("Search by bill, customer or item") + '" '
+      : 'aria-label="' + tr("Search list") + '" ') +
     'value="' +
     esc(query) +
     '"></label>';
   const chips = tabs
-    .map((t) => btn("filter:" + t, t, t === filter ? "selected" : ""))
+    .map((t) => btn("filter:" + t, tr(t), t === filter ? "selected" : ""))
     .join("");
   return (
     heading(db, page, control) +
@@ -672,7 +707,7 @@ function otherPage() {
       heading(db, page, primary("staff-add", "Add staff")) +
       card(
         "Team",
-        [{ name: db.owner, role: "Owner" }, ...db.staff]
+        [{ name: db.owner, role: tr("Owner") }, ...db.staff]
           .map((p, i) =>
             p.name
               ? row(
@@ -715,19 +750,22 @@ function otherPage() {
   return (
     heading(db, page) +
     '<div class="grid">' +
+    displaySettings() +
     card(
       "Business",
       (db.name
         ? pair("Name", esc(db.name)) +
           pair("Owner", esc(db.owner)) +
           go("share-card", "Business QR")
-        : '<p class="notice">Add a business name and owner to complete your business card.</p>') +
+        : '<p class="notice">' +
+          tr("Add a business name and owner to complete your business card.") +
+          "</p>") +
         pair("Currency", currencyCode()) +
         pair("Time zone", "Asia/Karachi") +
         row(
           "switch",
-          "Switch business",
-          "Choose or add a shop",
+          tr("Switch business"),
+          tr("Choose or add a shop"),
           icon("chevron-right", 18),
           tile("store", "violet"),
         ),
@@ -737,20 +775,24 @@ function otherPage() {
       "Privacy & data",
       row(
         "hide",
-        state.hidden ? "Show balances" : "Hide balances",
-        "Mask amounts across Sprint Katha",
+        tr(state.hidden ? "Show balances" : "Hide balances"),
+        tr("Mask amounts across Sprint Katha"),
         icon("chevron-right", 18),
         tile(state.hidden ? "eye-off" : "eye", "blue"),
       ) +
         '<p class="notice">' +
         (state.user
-          ? "Records are saved to your account. Download regular backups and store them privately."
-          : "These records stay in this browser. Anyone using this browser profile can open them. Export a backup before clearing site data.") +
+          ? tr(
+              "Records are saved to your account. Download regular backups and store them privately.",
+            )
+          : tr(
+              "These records stay in this browser. Anyone using this browser profile can open them. Export a backup before clearing site data.",
+            )) +
         "</p>" +
         '<div class="inline">' +
         btn(
           "export",
-          icon("download", 17) + "Download records (JSON)",
+          icon("download", 17) + tr("Download records (JSON)"),
           "secondary",
         ) +
         (state.user ? btn("import", "Import records", "secondary") : "") +
@@ -764,7 +806,11 @@ function otherPage() {
             btn("devices", "Sign-in & devices", "secondary") +
             btn("logout", "Sign out", "secondary") +
             "</div>"
-        : '<p class="notice">Sign in to access your businesses across devices. You can import browser records from a JSON backup after signing in.</p><div class="inline">' +
+        : '<p class="notice">' +
+            tr(
+              "Sign in to access your businesses across devices. You can import browser records from a JSON backup after signing in.",
+            ) +
+            '</p><div class="inline">' +
             btn("welcome", "Sign in", "primary") +
             btn("signup", "Create account", "secondary") +
             "</div>",
@@ -773,33 +819,45 @@ function otherPage() {
       "Special settings",
       row(
         "special",
-        "Camera & scanning",
-        "Language, automatic capture and CNIC privacy",
+        tr("Camera & scanning"),
+        tr("Language, automatic capture and CNIC privacy"),
         icon("chevron-right", 18),
         tile("scan", "violet"),
       ) +
         (state.user
           ? row(
               "scan:pair",
-              "Connect a device",
-              "Scan a sign-in QR",
+              tr("Connect a device"),
+              tr("Scan a sign-in QR"),
               icon("chevron-right", 18),
               tile("smartphone", "blue"),
             )
           : "") +
         row(
           "contacts",
-          "Import a customer",
-          "Phone contacts, vCard or CSV",
+          tr("Import a customer"),
+          tr("Phone contacts, vCard or CSV"),
           icon("chevron-right", 18),
           tile("users", "green"),
         ),
     ) +
-    '</div><div class="settings-links"><a href="#login">Welcome screen</a><a href="#card">Business setup</a><a href="#guide">How it works</a><a href="#about">About Team Sprint</a><a href="#terms">Terms &amp; conditions</a><a href="#privacy">Privacy policy</a></div>'
+    '</div><div class="settings-links"><a href="#login">' +
+    tr("Welcome screen") +
+    '</a><a href="#card">' +
+    tr("Business setup") +
+    '</a><a href="#guide">' +
+    tr("How it works") +
+    '</a><a href="#about">' +
+    tr("About Team Sprint") +
+    '</a><a href="#terms">' +
+    tr("Terms & conditions") +
+    '</a><a href="#privacy">' +
+    tr("Privacy policy") +
+    "</a></div>"
   );
 }
 function clock() {
-  if ($("#date")) {
+  if (page === "home" && visible("date") && $("#date")) {
     $("#date").textContent = fmt(Date.now(), {
       weekday: "long",
       day: "numeric",
@@ -812,9 +870,9 @@ function clock() {
 let renderedDay;
 function render() {
   if (root.hidden) return;
+  page = menu.find(([id]) => location.hash === "#" + id)?.[0] || "home";
   current();
   renderedDay = dayKey(Date.now());
-  page = menu.find(([id]) => location.hash === "#" + id)?.[0] || "home";
   const content =
     page === "home"
       ? dashboard()
@@ -831,11 +889,12 @@ function render() {
     alert > 0 && db.seen !== alert,
     !state.temporary,
   );
+  if (page === "home") renderHome($("#home-intro"));
   showSyncStatus();
   document.title =
     (page === "home"
-      ? db.name || "Home"
-      : menu.find(([id]) => id === page)[1]) + " · Sprint Katha";
+      ? db.name || tr("Home")
+      : tr(menu.find(([id]) => id === page)[1])) + " · Sprint Katha";
   clock();
   bindGraph(series, money);
   if ($("#listSearch"))
@@ -892,7 +951,7 @@ function show(name, body) {
 }
 const field = (label, name, attrs = "", value = "") =>
   "<label>" +
-  esc(label) +
+  esc(tr(label)) +
   '<input name="' +
   name +
   '" value="' +
@@ -904,7 +963,7 @@ const textField = (label, name = "name", value = "") =>
   field(label, name, 'required maxlength="48" pattern=".*\\S.*"', value);
 const rupees = (label = "Amount (Rs)", value = "") =>
   field(
-    label.replace("(Rs)", "(" + unit() + ")"),
+    tr(label).replace("(Rs)", "(" + unit() + ")"),
     "amount",
     'required type="text" inputmode="decimal" maxlength="12" placeholder="0.00"',
     value,
@@ -915,18 +974,18 @@ const phone = (value = "") =>
   field(
     "Phone (optional)",
     "phone",
-    'type="tel" maxlength="20" placeholder="Phone number"',
+    'type="tel" maxlength="20" placeholder="' + tr("Phone number") + '"',
     value,
   );
 function form(name, fields, save, submit, hint = modeLabel(), extra = "") {
   show(
-    name,
+    tr(name),
     '<form><p class="quiet">' +
-      esc(hint) +
+      esc(tr(hint)) +
       "</p>" +
       fields +
       '<button class="primary" type="submit">' +
-      esc(save) +
+      esc(tr(save)) +
       "</button></form>" +
       extra,
   );
@@ -982,7 +1041,7 @@ function partyForm(supplier, id) {
       update(
         "party",
         { ...d, id, supplier },
-        p ? "Account updated" : d.name + " added",
+        p ? "Account updated" : d.name + " " + tr("added"),
         supplier ? "suppliers" : "customers",
       ),
   );
@@ -1023,7 +1082,9 @@ function party(id) {
       go("party-edit:" + id, "Edit account") +
       go("statement:" + id, "View statement") +
       (p.balance && !p.supplier ? go("remind:" + id, "Payment reminder") : "") +
-      "<h3>Entries</h3>" +
+      "<h3>" +
+      tr("Entries") +
+      "</h3>" +
       (activity || empty("No entries yet")),
   );
 }
@@ -1039,7 +1100,7 @@ function partyEntry(id, settle) {
   form(
     name,
     scanButton("party", "Read amount from bill") +
-      pair(p.name, money(p.balance)) +
+      pair(p.name, money(p.balance), true) +
       rupees() +
       field("Note (optional)", "note", 'maxlength="80"') +
       (settle ? "" : dateField()),
@@ -1099,9 +1160,11 @@ function stockForm(id) {
     item ? "Restock" : "Add stock",
     (item ? "" : scanButton("stock", "Scan label or invoice")) +
       (item
-        ? pair(item.name, item.qty + " in stock")
+        ? pair(item.name, item.qty + " " + tr("in stock"), true)
         : textField("Product name") +
-          '<div class="stock-catalog"><label>Suggested items by category<select></select></label><div class="suggestions" role="group" aria-label="Product suggestions"></div></div>') +
+          '<div class="stock-catalog"><label>' +
+          tr("Suggested items by category") +
+          '<select></select></label><div class="suggestions" role="group" aria-label="Product suggestions"></div></div>') +
       field(
         "Barcode or SKU (optional)",
         "barcode",
@@ -1131,37 +1194,49 @@ function stockForm(id) {
 function bill() {
   if (!db.stock.some((p) => p.qty > 0))
     return show(
-      "New bill",
+      tr("New bill"),
       empty("Add stock before creating a bill.", "package") +
         primary("stock", "Add stock"),
     );
   const items = db.stock
     .map(
       (p, i) =>
-        `<div class="row"><span class="who">${esc(p.name)}<small>${money(p.price)} · ${p.qty} left</small></span><div class="quantity">${btn("minus:" + i, icon("minus", 15), "", "Remove one " + p.name)}<span id="qty${i}">${cart[i] || 0}</span>${btn("plus:" + i, icon("plus", 15), "", "Add one " + p.name)}</div></div>`,
+        `<div class="row"><span class="who">${esc(p.name)}<small>${money(p.price)} · ${p.qty} ${tr("left")}</small></span><div class="quantity">${btn("minus:" + i, icon("minus", 15), "", "Remove one " + p.name)}<span id="qty${i}">${cart[i] || 0}</span>${btn("plus:" + i, icon("plus", 15), "", "Add one " + p.name)}</div></div>`,
     )
     .join("");
   show(
-    "New bill",
+    tr("New bill"),
     "<p>" +
       esc(modeLabel()) +
       "</p>" +
       scanButton("bill", "Scan product") +
       items +
-      '<label>Payment<select id="billAccount"><option value="">Cash · Walk-in customer</option>' +
+      "<label>" +
+      tr("Payment") +
+      '<select id="billAccount"><option value="">' +
+      tr("Cash · Walk-in customer") +
+      "</option>" +
       stats.customers
         .map(
           (p) =>
             '<option value="' +
             p.id +
-            '">Customer · ' +
+            '">' +
+            tr("Customer") +
+            " · " +
             esc(p.name) +
             "</option>",
         )
         .join("") +
-      '</select></label><div id="split" hidden><label>Cash paid now (' +
+      '</select></label><div id="split" hidden><label>' +
+      tr("Cash paid now") +
+      " (" +
       esc(unit()) +
-      ')<input id="paid" inputmode="decimal" maxlength="12" value="0"></label><p>Enter 0 for full credit. Any remaining amount goes to the customer’s khata.</p>' +
+      ')<input id="paid" inputmode="decimal" maxlength="12" value="0"></label><p>' +
+      tr(
+        "Enter 0 for full credit. Any remaining amount goes to the customer’s khata.",
+      ) +
+      "</p>" +
       dateField() +
       '</div><div id="total"></div>' +
       btn("record", "Save bill", "primary"),
@@ -1215,10 +1290,10 @@ function details(i) {
           : t.cash || t.delta,
       ) +
       "</div>" +
-      pair("Entry", "#" + number + (reversed ? " · Reversed" : "")) +
+      pair("Entry", "#" + number + (reversed ? " · " + tr("Reversed") : "")) +
       (db.name ? pair("Business", esc(db.name)) : "") +
       pair("Account", esc(t.name)) +
-      pair("Payment", esc(t.method)) +
+      pair("Payment", esc(tr(t.method))) +
       (t.reverses
         ? pair("Cash adjustment", money(t.cash, true)) +
           pair("Khata adjustment", money(t.delta, true))
@@ -1244,8 +1319,12 @@ function details(i) {
 }
 function search() {
   show(
-    "Search",
-    '<input type="search" placeholder="Name, phone, product or tool" aria-label="Search" id="query"><div id="results"></div>',
+    tr("Search"),
+    '<input type="search" placeholder="' +
+      tr("Name, phone, product or tool") +
+      '" aria-label="' +
+      tr("Search") +
+      '" id="query"><div id="results"></div>',
   );
   function draw() {
     const q = $("#query").value;
@@ -1257,7 +1336,7 @@ function search() {
         ? row(
             "product:" + i,
             p.name,
-            p.qty + " in stock",
+            p.qty + " " + tr("in stock"),
             money(p.price),
             tile("package", "orange"),
           )
@@ -1274,11 +1353,11 @@ function search() {
       ["customer", "Add customer", "user-round-plus"],
       ["calc", "Calculator", "calculator"],
     ]
-      .filter((a) => match(a[1], q))
+      .filter((a) => match(a[1], q) || match(tr(a[1]), q))
       .map(([id, label, symbol, col]) =>
         row(
           id,
-          label,
+          tr(label),
           "",
           icon("chevron-right", 15),
           tile(symbol, col || "violet"),
@@ -1609,7 +1688,10 @@ function staffForm(id) {
 }
 function staffDetails(index) {
   if (!index)
-    return show(db.owner, pair("Role", "Owner") + go("edit", "Edit business"));
+    return show(
+      db.owner,
+      pair("Role", tr("Owner")) + go("edit", "Edit business"),
+    );
   const id = index - 1,
     person = db.staff[id];
   const attendance = Object.entries(person.attendance || {}).sort(([a], [b]) =>
@@ -1626,10 +1708,14 @@ function staffDetails(index) {
       btn("attendance:" + id, "Attendance", "secondary") +
       btn("wages:" + id, "Pay staff", "primary") +
       "</div>" +
-      "<h3>Attendance</h3>" +
+      "<h3>" +
+      tr("Attendance") +
+      "</h3>" +
       (attendance.map(([day, status]) => pair(day, esc(status))).join("") ||
         empty("No attendance recorded")) +
-      "<h3>Payments</h3>" +
+      "<h3>" +
+      tr("Payments") +
+      "</h3>" +
       (payments.map(transaction).join("") || empty("No payments yet")),
   );
 }
@@ -1687,6 +1773,23 @@ async function route(action) {
     return navigate(a);
   }
   switch (a) {
+    case "language":
+      changeLanguage(b);
+      root.replaceChildren();
+      render();
+      root
+        .querySelector('[aria-pressed="true"][lang]')
+        ?.focus({ preventScroll: true });
+      return;
+    case "customize":
+      return customize(show, (saved) => {
+        modal.close();
+        render();
+        if (!saved)
+          message(
+            "Your layout is temporary because browser storage is unavailable.",
+          );
+      });
     case "special":
       return scanTools().settings();
     case "share-card":
@@ -1727,14 +1830,14 @@ async function route(action) {
       return modal.close();
     case "switch":
       return show(
-        "Switch business",
+        tr("Switch business"),
         state.businesses
           .map((x, j) =>
             x.name || x !== db
               ? row(
                   "shop:" + j,
-                  x.name || "Finish setup",
-                  state.user ? "Account business" : "Local business",
+                  x.name || tr("Finish setup"),
+                  state.user ? tr("Account business") : tr("Local business"),
                   db === x ? icon("check") : icon("chevron-right", 16),
                   tile("store", "violet"),
                 )
@@ -1764,14 +1867,20 @@ async function route(action) {
     case "search":
       return search();
     case "more":
-      return show("All tools", moreMenu());
+      return show(tr("All tools"), moreMenu());
     case "cash-entry":
       return show(
-        "New cash entry",
+        tr("New cash entry"),
         actions
           .filter(([id]) => id === "in" || id === "out")
           .map(([id, label, symbol, color]) =>
-            row(id, label, "", icon("chevron-right", 16), tile(symbol, color)),
+            row(
+              id,
+              tr(label),
+              "",
+              icon("chevron-right", 16),
+              tile(symbol, color),
+            ),
           )
           .join(""),
       );
@@ -1780,17 +1889,17 @@ async function route(action) {
     case "preview":
       return toolPreview(b, show);
     case "new-plan":
-      return show("New installment plan", planPreview());
+      return show(tr("New installment plan"), planPreview());
     case "khata":
-      return show("Khata", khata());
+      return show(tr("Khata"), khata());
     case "period":
       return show(
-        "Date range",
+        tr("Date range"),
         [7, 30]
           .map((n) =>
             row(
               "range:" + n,
-              "Last " + n + " days",
+              tr("Last " + n + " days"),
               "",
               period === n ? icon("check") : "",
             ),
@@ -1806,7 +1915,7 @@ async function route(action) {
       if (a === "alerts")
         update("seen", { count: stats.low.length + stats.overdue.length });
       return show(
-        a === "alerts" ? "Notifications" : "Reminders",
+        tr(a === "alerts" ? "Notifications" : "Reminders"),
         stats.overdue.map((p) => partyRow(p, true)).join("") +
           (a === "alerts" ? lowRows() : "") ||
           empty("You’re all caught up", "circle-check"),
