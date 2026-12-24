@@ -3,9 +3,9 @@ import { esc, icon, themeButton } from "./ui.js";
 import { loadPreferred, request, guest, saveGuest } from "./session.js";
 import { camera } from "./camera.js";
 const steps = [
-  ["name", "Business name", "store", "e.g. Iqbal Traders", 48],
+  ["name", "Business name", "store", "Enter your business name", 48],
   ["owner", "Owner name", "user", "Full name", 48],
-  ["phone", "Phone number", "phone", "+92 300 1234567", 24],
+  ["phone", "Phone number", "phone", "Business phone number", 24],
   [
     "type",
     "Business type",
@@ -98,18 +98,19 @@ export async function mountSetup(host, brand) {
   }
   const local = guest();
   const current = live.shop || local.businesses[local.active];
-  const edit = !!live.user || (editing && !current.demo);
+  // Complete the current book if the guest entered records before setup.
+  const edit = !!live.user || editing || !current.name;
   const existing = edit ? current.profile || {} : {};
 
   host.innerHTML = `<div class="welcome-shell setup-shell">
- <div class="welcome-bar">${brand}<div class="top-actions">${themeButton()}<a class="back" href="#home">Skip setup${icon("arrow-right", 16)}</a></div></div>
+ <div class="welcome-bar">${brand}<div class="top-actions">${themeButton()}<a class="back" href="#home">${current.name ? "Open dashboard" : "Skip setup"}${icon("arrow-right", 16)}</a></div></div>
  <main class="setup">
  <div class="setup-heading"><h1>Business setup</h1><button class="tag" id="read-card">${icon("scan", 16)} Scan card</button></div>
  ${businessCard()}
  <div class="setup-form">
  <div class="progress-head"><span aria-live="polite" id="step-counter"></span><span class="step-track">${steps.map(() => "<i></i>").join("")}</span></div>
  ${steps.map(field).join("")}
- <div class="entry-step review" hidden><h2>Your card is ready</h2><p>${edit ? "Check your details before updating this business." : "Confirm your card to create empty books on this browser."}</p></div>
+ <div class="entry-step review" hidden><h2>Your card is ready</h2><p>Check your details before saving your business card.</p></div>
  <div class="step-actions"><button type="button" class="secondary" id="previous">${icon("arrow-left", 18)} Back</button>
  <button type="button" class="primary" id="next"><span>Next</span>${icon("arrow-right", 18)}</button>
  <button class="primary" type="button" id="finish" hidden>Save business ${icon("arrow-right", 17)}</button></div>

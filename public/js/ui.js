@@ -68,6 +68,18 @@ export const bottomMenu = [
   ["inventory", "Stock", "package"],
   ["more", "More", "menu"],
 ];
+function ownerIcon(owner) {
+  return owner ? face(owner, 0) : icon("user", 20);
+}
+function switchTitle(owner) {
+  return owner ? owner + " · Switch business" : "Switch business";
+}
+function businessTag(db) {
+  if (!db.name) return ["setup", "Set up business", "Set up business"];
+  return db.id
+    ? ["settings", "Account", "Account settings"]
+    : ["welcome", "Local · Sign in", "Sign in"];
+}
 function shell(db) {
   const brand = '<img src="assets/sprint.svg" width="30" height="36" alt="">';
   const nav = ([id, label, symbol]) =>
@@ -77,7 +89,7 @@ function shell(db) {
    .slice(0, 8)
    .map((n) => nav(n))
    .join("")}</nav>
- <footer>${nav(menu[8])}${btn("switch", face(db.owner, 0), "profile", db.owner + " · Switch business")}</footer></aside>
+ <footer>${nav(menu[8])}${btn("switch", ownerIcon(db.owner), "profile", switchTitle(db.owner))}</footer></aside>
  <div class="shell"><header>
  ${btn("home", brand + "Sprint Katha", "brand")}
  ${btn("switch", '<span class="store">' + icon("store", 18) + "</span><span>Switch business</span>" + icon("chevron-down", 15), "switch", "Switch business")}
@@ -114,11 +126,11 @@ export function renderLayout(root, content, page, db, hidden, unread, canSave) {
     else button.removeAttribute("aria-current");
   }
   const profile = root.querySelector(".profile");
-  const ownerTitle = db.owner + " · Switch business";
+  const ownerTitle = switchTitle(db.owner);
   if (profile.title !== ownerTitle) {
     profile.title = ownerTitle;
     profile.setAttribute("aria-label", ownerTitle);
-    profile.innerHTML = face(db.owner, 0);
+    profile.innerHTML = ownerIcon(db.owner);
   }
   const privacy = root.querySelector("header [data-action=hide]");
   const label = hidden ? "Show balances" : "Hide balances";
@@ -134,13 +146,12 @@ export function renderLayout(root, content, page, db, hidden, unread, canSave) {
   const intro = root.querySelector("#home-intro");
   intro.hidden = page !== "home";
   if (!intro.hidden) {
-    intro.querySelector("h1").textContent = db.name;
+    intro.querySelector("h1").textContent = db.name || "Home";
     const tag = intro.querySelector(".tag");
-    tag.textContent = db.id
-      ? "Account"
-      : (db.demo ? "Demo" : "Local") + " · Sign in";
-    tag.dataset.action = db.id ? "settings" : "welcome";
-    tag.title = db.id ? "Account settings" : "Sign in";
+    const [action, label, hint] = businessTag(db);
+    tag.textContent = label;
+    tag.dataset.action = action;
+    tag.title = hint;
     tag.setAttribute("aria-label", tag.title);
   }
   if (content !== previousContent) {
@@ -150,7 +161,10 @@ export function renderLayout(root, content, page, db, hidden, unread, canSave) {
 }
 export function heading(db, page, cta = "") {
   const name = menu.find((x) => x[0] === page)?.[1];
-  return `<div class="heading"><div><div class="name"><h1>${esc(page === "home" ? db.name : name)}</h1>${db.id ? btn("settings", "Account", "tag", "Account settings") : btn("welcome", (db.demo ? "Demo" : "Local") + " · Sign in", "tag", "Sign in")}</div>${page === "home" ? dateLine() : "<p>" + esc(db.name) + "</p>"}</div>${cta}</div>`;
+  const [action, label, hint] = businessTag(db);
+  const subtitle =
+    page === "home" ? dateLine() : db.name ? "<p>" + esc(db.name) + "</p>" : "";
+  return `<div class="heading"><div><div class="name"><h1>${esc(page === "home" && db.name ? db.name : name)}</h1>${btn(action, label, "tag", hint)}</div>${subtitle}</div>${cta}</div>`;
 }
 function quickLinks() {
   return `<section class="quick">${title("Quick links", '<div class="inline">' + btn("scan", icon("scan", 18) + "Sprint Camera", "link camera-link") + go("more", "All tools") + "</div>")}<div class="links">${actions.map(([id, label, , col]) => btn(id, '<img src="assets/' + id + '.svg" alt="">' + icon("arrow-up-right", 17) + "<span>" + label + "</span>", "shortcut " + col)).join("")}</div></section>`;

@@ -5,6 +5,7 @@ import { DAY, dayKey, history, summary, toPaisa } from "./ledger.js";
 import {
   connected,
   guest,
+  guestKey,
   load,
   loadPreferred,
   preference,
@@ -279,7 +280,7 @@ async function start() {
 }
 window.addEventListener("storage", (e) => {
   if (!state || busy) return;
-  if (!state.user && e.key === "sprint-katha.v1") {
+  if (!state.user && e.key === guestKey) {
     modal.close();
     state = guest();
     render();
@@ -337,10 +338,12 @@ const card = (name, body, control = "") =>
   '<section class="card">' + title(name, control) + body + "</section>";
 const modeLabel = () =>
   state.user
-    ? "Saved to " + db.name + " · " + state.user.email
-    : db.demo
-      ? "Demo business · Changes stay on this browser"
-      : "Local business · Saved on this browser only";
+    ? (db.name ? "Saved to " + db.name : "Saved to your account") +
+      " · " +
+      state.user.email
+    : state.temporary
+      ? "Only available until you close this tab"
+      : "Saved only in this browser";
 const dueLabel = (p) =>
   p.due && p.balance
     ? "Due " + shortDate(Date.parse(p.due + "T12:00:00+05:00"))
@@ -397,7 +400,7 @@ const recent = (limit = 4) =>
   db.entries.slice(0, limit).map(transaction).join("") ||
   empty("Your first entry will appear here.");
 const trend = () =>
-  `<section class="card trend"><div class="section"><span>Cash in hand</span>${btn("period", "Last " + period + " days" + icon("chevron-down", 15), "period")}</div><div class="fig">${money(stats.cash)}<span class="${stats.net < 0 ? "bad" : "good"}">${icon(stats.net < 0 ? "trending-down" : "trending-up", 17)}${money(stats.net, true)} today</span></div>${graph(series, state.hidden)}</section>`;
+  `<section class="card trend"><div class="section"><span>Cash in hand</span>${btn("period", "Last " + period + " days" + icon("chevron-down", 15), "period")}</div><div class="fig">${money(stats.cash)}<span class="${stats.net < 0 ? "bad" : "good"}">${icon(stats.net < 0 ? "trending-down" : "trending-up", 17)}${money(stats.net, true)} today</span></div>${!state.hidden && !db.entries.length ? '<div class="plot empty">' + icon("chart-no-axes-combined", 24) + "Your cash history will appear here.</div>" : graph(series, state.hidden)}</section>`;
 function khata() {
   const sections = [
     ["customers", "To receive", stats.customers, stats.receivable, "green"],
@@ -541,7 +544,15 @@ function lists() {
       )
       .filter(Boolean);
   }
-  return rows.join("") || empty("No matching entries");
+  if (q || filter !== "All")
+    return rows.join("") || empty("No matching entries");
+  const prompts = {
+    customers: "Use the + button to add your first customer.",
+    suppliers: "No suppliers added yet.",
+    inventory: "Add stock to start your inventory.",
+    cash: "Your first transaction will appear here.",
+  };
+  return rows.join("") || empty(prompts[page]);
 }
 function listPage() {
   let metrics,
@@ -638,15 +649,17 @@ function otherPage() {
         "Team",
         [{ name: db.owner, role: "Owner" }, ...db.staff]
           .map((p, i) =>
-            row(
-              "staff-view:" + i,
-              p.name,
-              p.role,
-              icon("chevron-right", 18),
-              face(p.name, i),
-            ),
+            p.name
+              ? row(
+                  "staff-view:" + i,
+                  p.name,
+                  p.role,
+                  icon("chevron-right", 18),
+                  face(p.name, i),
+                )
+              : "",
           )
-          .join(""),
+          .join("") || empty("No staff added yet.", "users"),
       )
     );
   if (page === "reports")
@@ -679,10 +692,12 @@ function otherPage() {
     '<div class="grid">' +
     card(
       "Business",
-      pair("Name", esc(db.name)) +
-        pair("Owner", esc(db.owner)) +
+      (db.name
+        ? pair("Name", esc(db.name)) +
+          pair("Owner", esc(db.owner)) +
+          go("share-card", "Business QR")
+        : '<p class="notice">Add a business name and owner to complete your business card.</p>') +
         pair("Currency", currencyCode()) +
-        go("share-card", "Business QR") +
         pair("Time zone", "Asia/Karachi") +
         row(
           "switch",
@@ -691,7 +706,7 @@ function otherPage() {
           icon("chevron-right", 18),
           tile("store", "violet"),
         ),
-      go("edit", "Edit"),
+      db.name ? go("edit", "Edit") : go("setup", "Set up business"),
     ) +
     card(
       "Privacy & data",
@@ -703,9 +718,6 @@ function otherPage() {
         tile(state.hidden ? "eye-off" : "eye", "blue"),
       ) +
         '<p class="notice">' +
-        (db.demo
-          ? "This business contains sample records. Create a separate business to start with empty books. "
-          : "") +
         (state.user
           ? "Records are saved to your account. Download regular backups and store them privately."
           : "These records stay in this browser. Anyone using this browser profile can open them. Export a backup before clearing site data.") +
@@ -796,8 +808,9 @@ function render() {
   );
   showSyncStatus();
   document.title =
-    (page === "home" ? db.name : menu.find(([id]) => id === page)[1]) +
-    " · Sprint Katha";
+    (page === "home"
+      ? db.name || "Home"
+      : menu.find(([id]) => id === page)[1]) + " · Sprint Katha";
   clock();
   bindGraph(series, money);
   if ($("#listSearch"))
@@ -877,7 +890,7 @@ const phone = (value = "") =>
   field(
     "Phone (optional)",
     "phone",
-    'type="tel" maxlength="20" placeholder="+92 300 1234567"',
+    'type="tel" maxlength="20" placeholder="Phone number"',
     value,
   );
 function form(name, fields, save, submit, hint = modeLabel(), extra = "") {
@@ -1170,7 +1183,7 @@ function details(i) {
       ) +
       "</div>" +
       pair("Entry", "#" + number + (reversed ? " · Reversed" : "")) +
-      pair("Business", esc(db.name)) +
+      (db.name ? pair("Business", esc(db.name)) : "") +
       pair("Account", esc(t.name)) +
       pair("Payment", esc(t.method)) +
       (t.reverses
@@ -1273,7 +1286,7 @@ function statement(id) {
     });
   show(
     "Account statement",
-    pair("Business", esc(db.name)) +
+    (db.name ? pair("Business", esc(db.name)) : "") +
       pair("Account", esc(p.name)) +
       pair("Opening balance", money(p.opening)) +
       lines.join("") +
@@ -1287,8 +1300,8 @@ function remind(id) {
   const note =
     "Hello " +
     p.name +
-    ", your balance with " +
-    db.name +
+    ", your balance" +
+    (db.name ? " with " + db.name : "") +
     " is " +
     unit() +
     " " +
@@ -1343,7 +1356,7 @@ function report() {
       }
       show(
         "Cash report",
-        pair("Business", esc(db.name)) +
+        (db.name ? pair("Business", esc(db.name)) : "") +
           pair("Period", d.from + " — " + d.to) +
           pair("Opening cash", money(opening)) +
           pair("Cash in", money(incoming)) +
@@ -1538,9 +1551,7 @@ function importForm() {
           ),
       );
     } catch {
-      error(
-        "Choose a valid version 1 Sprint Katha export from a non-demo business.",
-      );
+      error("Choose a valid Sprint Katha business backup.");
     }
   };
 }
@@ -1646,6 +1657,8 @@ async function route(action) {
       return scanTools().devices();
     case "welcome":
       return navigate("login");
+    case "setup":
+      return navigate("card");
     case "link-google":
       try {
         await scanTools().startGoogle(true);
@@ -1679,20 +1692,20 @@ async function route(action) {
         "Switch business",
         state.businesses
           .map((x, j) =>
-            row(
-              "shop:" + j,
-              x.name,
-              state.user
-                ? "Account business"
-                : x.demo
-                  ? "Demo business"
-                  : "Local business",
-              db === x ? icon("check") : icon("chevron-right", 16),
-              tile("store", "violet"),
-            ),
+            x.name || x !== db
+              ? row(
+                  "shop:" + j,
+                  x.name || "Finish setup",
+                  state.user ? "Account business" : "Local business",
+                  db === x ? icon("check") : icon("chevron-right", 16),
+                  tile("store", "violet"),
+                )
+              : "",
           )
           .join("") +
-          primary("new", "New business") +
+          (db.name
+            ? primary("new", "New business")
+            : primary("setup", "Set up business")) +
           (state.user
             ? go("logout", "Sign out")
             : go("welcome", "Sign in or create account")),
@@ -1890,20 +1903,33 @@ async function route(action) {
       return;
     case "export": {
       if (state.hidden) return message("Show balances before exporting.");
-      const { id, revision, ...business } = db;
-      download(
-        JSON.stringify({
-          version: 1,
-          currency: currencyCode(),
-          unit: currencyCode() === "PKR" ? "paisa" : "minor",
-          business,
-        }),
-        "application/json",
-        "json",
-      );
-      return;
+      if (!db.name)
+        return form(
+          "Name this backup",
+          textField("Business name") + textField("Owner", "owner"),
+          "Download records",
+          (details) => {
+            exportRecords({ ...db, ...details });
+            modal.close();
+          },
+          "These details are used only in the file so you can restore it later.",
+        );
+      return exportRecords(db);
     }
   }
+}
+function exportRecords(shop) {
+  const { id, revision, ...business } = shop;
+  download(
+    JSON.stringify({
+      version: 1,
+      currency: currencyCode(),
+      unit: currencyCode() === "PKR" ? "paisa" : "minor",
+      business,
+    }),
+    "application/json",
+    "json",
+  );
 }
 document.addEventListener("click", (e) => {
   const button = e.target.closest("button[data-action]");

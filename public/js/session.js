@@ -1,23 +1,29 @@
 import { change, createShop } from "./commands.js";
-import { demo } from "./ledger.js";
+import { newBusiness } from "./ledger.js";
 
-const key = "sprint-katha.v1";
+// Keep the old snapshot untouched. It can contain personal entries made in
+// the former example shops. Only user-created shops belong in the live view.
+const previousKey = "sprint-katha.v1";
+export const guestKey = "sprint-katha.v2";
+function emptyGuest() {
+  return { businesses: [newBusiness("", "")], active: 0, hidden: false };
+}
 export function guest() {
-  const fallback = {
-    businesses: [demo(), demo(0.6)],
-    active: 0,
-    hidden: false,
-  };
   try {
-    const state = JSON.parse(localStorage.getItem(key)) || fallback;
-    if (!state.businesses?.[state.active]) throw Error();
+    const stored =
+      localStorage.getItem(guestKey) ?? localStorage.getItem(previousKey);
+    if (stored === null) return emptyGuest();
+    const state = JSON.parse(stored);
+    const selected = state.businesses[state.active];
+    const businesses = state.businesses.filter((shop) => shop.demo !== true);
+    if (!businesses.length) return { ...emptyGuest(), hidden: !!state.hidden };
     return {
-      businesses: state.businesses,
-      active: state.active,
+      businesses,
+      active: Math.max(0, businesses.indexOf(selected)),
       hidden: !!state.hidden,
     };
   } catch {
-    return { ...fallback, temporary: true };
+    return { ...emptyGuest(), temporary: true };
   }
 }
 
@@ -31,7 +37,7 @@ export function saveGuest(state, action, data) {
   else change(next.businesses[next.active], action, data);
   if (!next.temporary) {
     try {
-      localStorage.setItem(key, JSON.stringify(next));
+      localStorage.setItem(guestKey, JSON.stringify(next));
     } catch {
       throw Error("Could not save. Check your browser storage and try again.");
     }

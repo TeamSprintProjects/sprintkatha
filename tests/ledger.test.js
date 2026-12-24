@@ -10,7 +10,6 @@ import {
   addEntry,
   newBusiness,
   sale,
-  demo,
 } from "../public/js/ledger.js";
 
 test("currency inputs use exact integer paisa", () => {
@@ -31,13 +30,15 @@ test("cash flow rolls over on the Pakistan day boundary", () => {
     [420, 330],
   );
 });
-test("sample dashboard reconciles with the entries", () => {
-  const db = demo(),
-    s = summary(db);
-  assert.equal(s.cash, 18425000);
-  assert.equal(s.payable, 3215000);
-  assert.equal(s.receivable, 8640000);
-  assert.equal(s.overdue.length, 3);
+test("new books have no balances, history, pending accounts or stock alerts", () => {
+  const db = newBusiness("", "");
+  const s = summary(db);
+  assert.deepEqual(
+    [s.cash, s.payable, s.receivable, s.incoming, s.net],
+    [0, 0, 0, 0, 0],
+  );
+  for (const rows of [s.all, s.overdue, s.low, db.staff, db.stock, db.entries])
+    assert.deepEqual(rows, []);
 });
 test("credit, settlement and overpayment protection work for either side of the ledger", () => {
   const db = newBusiness("Shop", "A", 10000);

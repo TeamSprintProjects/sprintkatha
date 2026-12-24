@@ -35,7 +35,7 @@ test("Receipt uses historical quantities and prices and escapes displayed text",
   assert.match(markup, /Entry #37/);
 });
 
-test("Bill rows and receipts mask all money and handle non-itemized demo bills", () => {
+test("Bill rows and receipts mask all money and handle non-itemized bills", () => {
   const hide = () => "••••••";
   const markup =
     billRow(sale, 4, true, hide) + receipt(sale, "A", 5, true, hide);

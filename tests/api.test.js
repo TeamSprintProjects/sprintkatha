@@ -476,6 +476,10 @@ test("Firebase exchanges verified project tokens once and preserves existing own
   const google = await call("firebase", { token: googleToken });
   assert.equal(google.status, 200);
   assert.equal(google.body.created, true);
+  const initial = (await call("state", null, google.cookie)).body.shop;
+  assert.equal(initial.name, "");
+  assert.equal(initial.owner, "");
+  assert.deepEqual(initial.entries, []);
   assert.equal((await call("firebase", { token: googleToken })).status, 401);
   const claims = {
     sub: "user-b",

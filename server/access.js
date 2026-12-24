@@ -126,7 +126,7 @@ async function identity(ctx, provider, subject, label, issuer, validAfter) {
     409,
   );
   const owner = { id: crypto.randomUUID(), generation: 1 };
-  const shop = newBusiness("My business", "Owner");
+  const shop = newBusiness("", "");
   return issue(
     owner,
     [
@@ -380,7 +380,7 @@ export async function access(ctx) {
         .replace(/^(?:\+?92|0)?(3\d{9})$/, "+92$1");
       requireValue(
         /^\+923\d{9}$/.test(phone),
-        "Enter a Pakistani mobile number, like 300 1234567.",
+        "Enter a valid Pakistani mobile number.",
       );
       await throttle("phone:" + phone, 5, 20);
       const lock = await digest(phone);

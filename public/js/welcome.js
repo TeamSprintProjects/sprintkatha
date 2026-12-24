@@ -45,12 +45,12 @@ const info = {
     title: "How it works",
     icon: "book-open-text",
     intro:
-      "Sprint Katha is a digital khata for small businesses. Try a sample shop or start with empty books.",
+      "Sprint Katha helps small businesses track sales, stock and credit.",
     sections: [
       [
         "store",
         "Choose a business",
-        "Sign in for server-backed records, or choose Continue as guest to create a local shop. Skip setup to explore sample records.",
+        "Sign in to use your records across devices, or continue as a guest to keep them in this browser. Enter your business details now or finish setup later.",
       ],
       [
         "user-round-plus",

@@ -291,7 +291,7 @@ export const phoneScreen = (
 ) => `<h1>${link ? "Link mobile number" : "Phone sign-in"}</h1>
 <p class="subtitle" role="status">Checking availability…</p>
 <form hidden><label class="phone-label" for="mobile-number">Mobile number</label>
-<div class="phone-field"><span>+92</span><input id="mobile-number" type="tel" name="phone" autocomplete="tel-national" inputmode="tel" placeholder="300 1234567" maxlength="18" required></div>
+<div class="phone-field"><span>+92</span><input id="mobile-number" type="tel" name="phone" autocomplete="tel-national" inputmode="tel" placeholder="Mobile number" maxlength="18" required></div>
 <button class="choice phone">Send code ${icon("arrow-right", 18)}</button></form>`;
 export const deviceScreen = `<h1>Connect this device</h1>
 <p class="subtitle">On your signed-in phone, open Sprint Camera and scan this QR. Compare the six digits before approving.</p>

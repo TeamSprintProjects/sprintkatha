@@ -347,7 +347,7 @@ export function restore(file, name) {
       file.unit === (file.currency === "PKR" ? "paisa" : "minor") &&
       source &&
       !source.demo,
-    "Choose a Sprint Katha business export (not a demo).",
+    "Choose a valid Sprint Katha business backup.",
   );
   const db = newBusiness(
     text(name || source.name),

@@ -37,7 +37,6 @@ export function billRow(t, index, reversed, money) {
 }
 
 export function receipt(t, business, number, reversed, money) {
-  // The two sample bills predate itemized sales. Don't invent products.
   const items = (t.lines || [])
     .map(
       (line) => `
@@ -48,7 +47,7 @@ export function receipt(t, business, number, reversed, money) {
   const date = fmt(t.time, { day: "numeric", month: "short", year: "numeric" });
   return `<article class="receipt">
     <div class="receipt-heading">
-      <div><h3>${esc(business)}</h3><p>${date} · ${timeOf(t.time)}</p></div>
+      <div>${business ? "<h3>" + esc(business) + "</h3>" : ""}<p>${date} · ${timeOf(t.time)}</p></div>
       ${status(t, reversed)}
     </div>
     ${pair("Customer", esc(t.name))}
