@@ -1515,6 +1515,8 @@ async function route(action) {
         error(e.message);
       }
       return;
+    case "link-firebase":
+      return navigate("firebase-link");
     case "link-phone":
       return navigate("link-phone");
     case "revoke":

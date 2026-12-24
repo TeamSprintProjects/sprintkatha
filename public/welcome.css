@@ -974,3 +974,12 @@
     top: 8px;
   }
 }
+
+.firebase-form .phone-label { margin: 14px 0 6px; }
+.firebase-form .phone-field { margin-bottom: 12px; }
+.signin #firebase-google { margin-top: 14px; }
+.signin .auth-links { flex-wrap: wrap; }
+.signin .auth-links .link { color: inherit; min-height: 38px; }
+.signin .auth-links + a.back { margin: 18px 0 0; font-size: 14px; }
+.signin .choice[aria-busy="true"], .signin .choice:disabled { opacity: .65; }
+.signin .methods:not(:has(.choice:not([hidden]))) { margin: 0; }

@@ -399,3 +399,103 @@ test("saved business card and scanned fields survive refresh and import", async 
   assert.equal(session.body.shop.stock[0].barcode, "12345678");
   assert.deepEqual(session.body.shop.profile, profile);
 });
+
+test("Firebase exchanges verified project tokens once and preserves existing owners", async (t) => {
+  const { SignJWT, generateKeyPair, exportJWK } = await import("jose");
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const jwk = await exportJWK(publicKey);
+  t.mock.method(globalThis, "fetch", async (url) => {
+    assert.equal(
+      String(url),
+      "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com",
+    );
+    return Response.json({ keys: [{ ...jwk, kid: "fixture", alg: "RS256" }] });
+  });
+  const projectId = "test-project";
+  const env = {
+    FIREBASE_WEB_CONFIG: JSON.stringify({
+      projectId,
+      apiKey: "test",
+      appId: "test-app",
+      authDomain: projectId + ".firebaseapp.com",
+      neverExpose: "unrelated",
+    }),
+  };
+  const { call } = fixture(t, env);
+  const info = (await call("providers", {})).body;
+  assert.equal(info.google, true);
+  assert.equal(info.phone, false);
+  assert.equal(info.firebase.neverExpose, undefined);
+  const token = async (overrides = {}) =>
+    new SignJWT({
+      sub: "user-a",
+      email: "new@example.org",
+      email_verified: true,
+      auth_time: Math.floor(Date.now() / 1000),
+      firebase: { sign_in_provider: "google.com" },
+      iss: "https://securetoken.google.com/" + projectId,
+      aud: projectId,
+      ...overrides,
+    })
+      .setProtectedHeader({ alg: "RS256", kid: "fixture" })
+      .setIssuedAt()
+      .setJti(crypto.randomUUID())
+      .setExpirationTime("1h")
+      .sign(privateKey);
+  const exchange = async (claims, cookie = "") =>
+    call("firebase", { token: await token(claims), link: !!cookie }, cookie);
+  assert.equal((await exchange({ email_verified: false })).status, 403);
+  assert.equal((await exchange({ aud: "another-project" })).status, 401);
+  assert.equal((await exchange({ auth_time: 1 })).status, 401);
+  assert.equal(
+    (await exchange({ firebase: { sign_in_provider: "anonymous" } })).status,
+    401,
+  );
+  assert.equal(
+    (
+      await exchange({
+        firebase: { sign_in_provider: "phone" },
+        phone_number: "+923001234567",
+      })
+    ).status,
+    401,
+  );
+  const googleToken = await token();
+  const google = await call("firebase", { token: googleToken });
+  assert.equal(google.status, 200);
+  assert.equal(google.body.created, true);
+  assert.equal((await call("firebase", { token: googleToken })).status, 401);
+  const owner = await call("signup", config);
+  const claims = {
+    sub: "user-b",
+    email: config.email,
+    firebase: { sign_in_provider: "password" },
+  };
+  assert.equal((await exchange(claims)).status, 409);
+  assert.equal((await exchange(claims, owner.cookie)).body.linked, true);
+  assert.equal((await exchange(claims, google.cookie)).status, 409);
+  const again = await exchange(claims);
+  assert.equal(
+    (await call("state", null, again.cookie)).body.shop.id,
+    owner.body.shop.id,
+  );
+  assert.equal((await call("login", credentials)).status, 200);
+  env.FIREBASE_PHONE_ENABLED = "true";
+  const phone = await exchange({
+    sub: "test-mobile",
+    firebase: { sign_in_provider: "phone" },
+    phone_number: "+923001234567",
+    email: undefined,
+  });
+  assert.equal(phone.body.created, true);
+  assert.equal((await call("state", null, phone.cookie)).status, 200);
+});
+
+test("Firebase stays off without a configured project", async (t) => {
+  const { call } = fixture(t);
+  assert.equal((await call("providers", {})).body.firebase, null);
+  assert.equal(
+    (await call("firebase", { token: "not-configured" })).status,
+    503,
+  );
+});

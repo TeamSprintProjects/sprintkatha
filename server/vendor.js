@@ -20,3 +20,15 @@ const files = {
 };
 for (const [name, src] of Object.entries(files))
   copyFileSync("node_modules/" + src, "public/vendor/" + name);
+
+const { build } = await import("esbuild");
+await build({
+  entryPoints: ["client/firebase.js"],
+  bundle: true,
+  minify: true,
+  platform: "browser",
+  format: "esm",
+  target: "es2022",
+  outfile: "public/vendor/firebase.js",
+  legalComments: "eof",
+});

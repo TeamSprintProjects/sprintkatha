@@ -1,3 +1,4 @@
+import { firebaseConfig, firebaseIdentity } from "./firebase.js";
 import { Problem, insertShop } from "./store.js";
 import { newBusiness } from "../public/js/ledger.js";
 
@@ -29,13 +30,19 @@ const sessionOwner = `SELECT o.id,o.generation,o.email FROM sessions s JOIN owne
 const challengeId = (value) =>
   typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 export function providers(env) {
+  const firebase = firebaseConfig(env);
+  const firebasePhone = !!firebase && env.FIREBASE_PHONE_ENABLED === "true";
   return {
-    google: !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
-    phone: !!(
-      env.TWILIO_ACCOUNT_SID &&
-      env.TWILIO_AUTH_TOKEN &&
-      env.TWILIO_VERIFY_SERVICE_SID
-    ),
+    firebase,
+    firebasePhone,
+    google: !!firebase || !!(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET),
+    phone:
+      firebasePhone ||
+      !!(
+        env.TWILIO_ACCOUNT_SID &&
+        env.TWILIO_AUTH_TOKEN &&
+        env.TWILIO_VERIFY_SERVICE_SID
+      ),
   };
 }
 async function external(url, options) {
@@ -110,10 +117,12 @@ async function identity(ctx, provider, subject, label, issuer) {
   requireValue(!user, "Sign out before switching accounts.", 409);
   if (existing) return issue(existing);
   const email =
-    provider === "google" ? label : subject + "@phone.sprint.invalid";
+    provider === "phone" || (provider === "firebase" && !label.includes("@"))
+      ? label + "@phone.sprint.invalid"
+      : label;
   requireValue(
     !(await sql("SELECT id FROM owners WHERE email=?", email).first()),
-    "This email has an account. Sign in with your password, then link Google in Settings.",
+    "This account already exists. Use your original sign-in method, then link the new method under Settings → Sign-in & devices.",
     409,
   );
   const owner = { id: crypto.randomUUID(), generation: 1 };
@@ -267,9 +276,26 @@ export async function access(ctx) {
     return issue(owner);
   }
   if (data.link) requireValue(user, "Sign in first.", 401);
+  if (action === "firebase") {
+    await throttle("firebase:" + ctx.ip, 30, 60);
+    const { subject, label } = await firebaseIdentity(env, data.token);
+    // Exchange a recently issued ID token only once, including for linking.
+    const key = await digest(data.token);
+    await sql(
+      "DELETE FROM challenges WHERE kind='firebase' AND expires<=?",
+      now,
+    ).run();
+    const used = await sql(
+      "INSERT OR IGNORE INTO challenges(kind,id,proof,expires,details) VALUES('firebase',?,'',?,'{}') RETURNING id",
+      key,
+      now + 360000,
+    ).first();
+    requireValue(used, "Please sign in again.", 401);
+    return identity(ctx, "firebase", subject, label, issuer);
+  }
   if (action === "google-start" || action === "google-finish") {
     requireValue(
-      providers(env).google,
+      env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET,
       "Google sign-in needs the site owner’s OAuth configuration.",
       503,
     );
@@ -335,7 +361,9 @@ export async function access(ctx) {
   }
   if (action === "phone-start" || action === "phone-finish") {
     requireValue(
-      providers(env).phone,
+      env.TWILIO_ACCOUNT_SID &&
+        env.TWILIO_AUTH_TOKEN &&
+        env.TWILIO_VERIFY_SERVICE_SID,
       "SMS sign-in needs the site owner’s Twilio Verify configuration.",
       503,
     );

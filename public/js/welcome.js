@@ -1,3 +1,4 @@
+import { firebaseForm } from "./firebase-access.js";
 import { icon, menu, themeButton } from "./ui.js";
 import { mountSetup } from "./setup.js";
 
@@ -27,6 +28,8 @@ ${guest}
 `;
 const screens = {
   login: choices,
+  "firebase-email": firebaseForm(),
+  "firebase-link": firebaseForm(true),
   google:
     '<h1>Google sign-in</h1><p class="subtitle">Connecting to Google…</p>',
   oauth:
@@ -105,12 +108,12 @@ const info = {
       [
         "smartphone",
         "Accounts & providers",
-        "Sign-in uses a session cookie. Google shares your verified email and account identifier when you use Google. Twilio Verify receives the number and verification request for SMS access. Linked identifiers are saved on the account. QR login issues a separate session. Revoke other devices in Settings.",
+        "Sign-in uses a session cookie. Google shares your verified email and account identifier when you use Google. Firebase processes Google and email sign-in when enabled. If you request an SMS, the configured provider (Firebase or Twilio Verify) receives the number and verification request. Linked identifiers are saved on the account. QR login issues a separate session. Revoke other devices in Settings.",
       ],
       [
         "shield",
         "Site requests",
-        "The app loads its fonts, artwork and scripts from this site. It uses no advertising or analytics cookies. The hosting provider may process routine request information such as your IP address and browser type.",
+        "Fonts and artwork load from this site. Firebase sign-in can load Google authentication and reCAPTCHA resources. It uses no advertising or analytics cookies. The hosting provider may process routine request information such as your IP address and browser type.",
       ],
       [
         "download",
@@ -229,7 +232,12 @@ async function display() {
     welcome.querySelector(".signin").innerHTML =
       (screen === "login"
         ? ""
-        : back("Back", screen === "link-phone" ? "settings" : "login")) +
+        : back(
+            "Back",
+            ["link-phone", "firebase-link"].includes(screen)
+              ? "settings"
+              : "login",
+          )) +
       screens[screen] +
       '<p id="access-error" role="alert"></p>';
     if (screen === "device")

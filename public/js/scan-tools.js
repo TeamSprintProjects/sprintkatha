@@ -366,10 +366,19 @@ export function tools({
           (info.password ? go("password", "Change password") : "") +
           (linked.has("google")
             ? pair("Google", esc(linked.get("google")))
-            : go("link-google", "Link Google")) +
+            : info.google && !info.firebase
+              ? go("link-google", "Link Google")
+              : "") +
+          (linked.has("firebase")
+            ? pair("Firebase", esc(linked.get("firebase")))
+            : info.firebase
+              ? go("link-firebase", "Link Google or email")
+              : "") +
           (linked.has("phone")
             ? pair("Phone", esc(linked.get("phone")))
-            : go("link-phone", "Link mobile number")) +
+            : info.phone && !(info.firebasePhone && linked.has("firebase"))
+              ? go("link-phone", "Link mobile number")
+              : "") +
           '<p class="notice">On a new device choose QR sign-in. Scan that code here to approve it.</p>' +
           scanButton("pair", "Scan sign-in QR") +
           btn("revoke", "Sign out other devices", "primary"),

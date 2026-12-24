@@ -1,3 +1,4 @@
+import { client, mountFirebase, authMessage } from "./firebase-access.js";
 import { request, load } from "./session.js";
 import { esc, icon } from "./ui.js";
 const $ = (selector) => document.querySelector(selector);
@@ -63,11 +64,79 @@ export async function activate(screen, query) {
     if (!box?.isConnected) return;
     if (screen === "google" || screen === "oauth")
       $(".signin .subtitle").textContent = "Could not finish Google sign-in.";
-    box.textContent = e.message;
+    box.textContent = authMessage(e);
   };
   try {
     if (screen === "oauth") {
       await callback(query);
+      return;
+    }
+    if (screen === "login") {
+      const current = await load();
+      if (!box.isConnected) return;
+      if (current.user) {
+        $(".signin").innerHTML =
+          '<h1>Welcome back</h1><p class="subtitle">' +
+          esc(current.user.email) +
+          '</p><div class="methods"><a href="#home" class="choice phone">Open dashboard</a><a class="choice guest" href="#settings">Manage account</a></div>';
+        return;
+      }
+    }
+    const accounts = [
+      "login",
+      "google",
+      "phone",
+      "link-phone",
+      "firebase-email",
+      "firebase-link",
+    ];
+    const config = accounts.includes(screen)
+      ? await request("providers", {})
+      : {};
+    if (!box?.isConnected) return;
+    if (screen === "login") {
+      const google = $(".signin .google");
+      if (!config.google) google.hidden = true;
+      if (!config.phone) $(".signin .phone").hidden = true;
+      if (config.firebase) {
+        $(".signin a[href='#email']").href = "#firebase-email";
+        // Keep the popup in the click event, including on mobile Safari.
+        const sdk = await client(config.firebase);
+        if (!box.isConnected) return;
+        google.onclick = async (event) => {
+          event.preventDefault();
+          if (google.ariaBusy === "true") return;
+          google.ariaBusy = "true";
+          box.textContent = "";
+          try {
+            const { token } = await sdk.googleLogin();
+            if (box.isConnected && token)
+              proceed(await request("firebase", { token }));
+          } catch (e) {
+            fail(e);
+          } finally {
+            google.ariaBusy = "false";
+          }
+        };
+      }
+      return;
+    }
+    if (
+      screen === "firebase-email" ||
+      screen === "firebase-link" ||
+      (screen === "google" && config.firebase)
+    ) {
+      if (!config.firebase) throw Error("Firebase sign-in is unavailable.");
+      if (screen === "google") {
+        $(".signin .subtitle").textContent =
+          "Choose a Google account to continue.";
+        box.insertAdjacentHTML(
+          "beforebegin",
+          '<button class="choice google" id="firebase-google" disabled>Continue with Google</button>',
+        );
+      }
+      const sdk = await client(config.firebase);
+      if (box.isConnected) mountFirebase(sdk, screen, proceed);
       return;
     }
     if (screen === "google") {
@@ -76,6 +145,13 @@ export async function activate(screen, query) {
     }
     if (screen === "phone" || screen === "link-phone") {
       const link = screen === "link-phone";
+      if (!config.phone) {
+        form.hidden = true;
+        $(".signin .subtitle").textContent =
+          "SMS is unavailable. Use email or QR sign-in instead.";
+        return;
+      }
+      const sdk = config.firebasePhone ? await client(config.firebase) : null;
       let proof;
       form.onsubmit = async (e) => {
         e.preventDefault();
@@ -85,6 +161,10 @@ export async function activate(screen, query) {
         box.textContent = "";
         try {
           if (proof) {
+            if (sdk) {
+              const { token } = await proof(form.code.value);
+              return proceed(await request("firebase", { token, link }));
+            }
             const auth = await request("phone-finish", {
               ...proof,
               code: form.code.value,
@@ -92,7 +172,15 @@ export async function activate(screen, query) {
             return proceed(auth);
           }
           const phone = form.phone.value;
-          proof = await request("phone-start", { phone, link });
+          if (sdk) {
+            const captcha = document.createElement("div");
+            form.append(captcha);
+            try {
+              proof = await sdk.phoneStart(phone, captcha);
+            } finally {
+              captcha.remove();
+            }
+          } else proof = await request("phone-start", { phone, link });
           if (!form.isConnected) return;
           form.innerHTML =
             '<label class="phone-label" for="sms">6-digit code sent to ' +
@@ -172,15 +260,6 @@ export async function activate(screen, query) {
       };
       poll();
       return;
-    }
-    if (screen === "login") {
-      const current = await load();
-      if (current.user && box.isConnected) {
-        $(".signin").innerHTML =
-          '<h1>Welcome back</h1><p class="subtitle">' +
-          esc(current.user.email) +
-          '</p><div class="methods"><a href="#home" class="choice phone">Open dashboard</a><a class="choice guest" href="#settings">Manage account</a></div>';
-      }
     }
   } catch (e) {
     fail(e);
