@@ -59,8 +59,9 @@ export function tools({
       if (input && value && typeof value === "string") input.value = value;
     }
     target.querySelector(".quiet").textContent =
-      "Review the detected fields before saving. " +
-      (user ? "Account business." : "Saved on this browser only.");
+      tr("Review the detected fields before saving.") +
+      " " +
+      (user ? tr("Account business.") : tr("Saved on this browser only."));
   }
   function contact(
     data,
@@ -95,8 +96,9 @@ export function tools({
       cnic: include ? data.cnic : "",
     });
     if (data.cnic && !include)
-      $("#modal form .quiet").textContent =
-        "CNIC detected. Number excluded for this scan. Check the name and contact details.";
+      $("#modal form .quiet").textContent = tr(
+        "CNIC detected. Number excluded for this scan. Check the name and contact details.",
+      );
     if (target.elements.namedItem("amount") && data.phone) {
       const key = data.phone.replace(/\D/g, "").slice(-10);
       const known = db.parties.findIndex(
@@ -106,17 +108,17 @@ export function tools({
       );
       if (known >= 0)
         $("#error").textContent =
-          "This phone is already listed for " +
+          tr("This phone is already listed for") +
+          " " +
           db.parties[known].name +
-          ". Check before adding another account.";
+          tr(". Check before adding another account.");
     }
   }
   function contacts(list, supplier, existing) {
     if (!list.length) return error("No names or numbers found in the file.");
     if (list.length === 1) return contact(list[0], supplier, existing);
     const picker = document.createElement("dialog");
-    picker.innerHTML =
-      '<div class="inner"><h2>Select a contact</h2><input aria-label="Search contacts" type="search" placeholder="Name or number"><div></div><button class="secondary" type="button">Cancel</button></div>';
+    picker.innerHTML = `<div class="inner"><h2>${tr("Select a contact")}</h2><input aria-label="${tr("Search contacts")}" type="search" placeholder="${tr("Name or number")}"><div></div><button class="secondary" type="button">${tr("Cancel")}</button></div>`;
     document.body.append(picker);
     const input = picker.querySelector("input"),
       rows = picker.querySelector(".inner > div");
@@ -193,8 +195,8 @@ export function tools({
   async function approve(id) {
     if (!user)
       return show(
-        "Device login",
-        "<p>Open Sprint Camera on a device where you are signed in, then scan the code again.</p>",
+        tr("Device login"),
+        `<p>${tr("Open Sprint Camera on a device where you are signed in, then scan the code again.")}</p>`,
       );
     try {
       const { digits } = await request("pair-inspect", { id });
@@ -203,13 +205,13 @@ export function tools({
         pair("Account", esc(user.email)) +
           '<strong class="compare">' +
           esc(digits) +
-          "</strong><p>Approve only if you requested this login on your other device and the numbers match. This grants access to all your businesses.</p>",
+          `</strong><p>${tr("Approve only if you requested this login on your other device and the numbers match. This grants access to all your businesses.")}</p>`,
         "Approve matching device",
         async () => {
           await request("pair-approve", { id, digits });
           show(
-            "Device approved",
-            "<p>Finish signing in on the other device. You can revoke access from Settings.</p>",
+            tr("Device approved"),
+            `<p>${tr("Finish signing in on the other device. You can revoke access from Settings.")}</p>`,
           );
         },
         "Check the code on your other screen.",
@@ -242,7 +244,7 @@ export function tools({
       )
       .join("");
     const purchase = suppliers
-      ? '<details><summary>Record supplier purchase</summary><label><input type="checkbox" name="purchase">Also post this purchase to the supplier and cash books</label><label>Supplier<select name="supplier"><option value="">Choose supplier</option>' +
+      ? `<details><summary>${tr("Record supplier purchase")}</summary><label><input type="checkbox" name="purchase">${tr("Also post this purchase to the supplier and cash books")}</label><label>${tr("Supplier")}<select name="supplier"><option value="">${tr("Choose supplier")}</option>` +
         suppliers +
         "</select></label>" +
         field("Paid in cash", "paid", priceAttrs, "0") +
@@ -271,7 +273,7 @@ export function tools({
             const known = db.stock[stockIndex(db.stock, item)];
             const p = { ...known, ...item };
             return (
-              '<fieldset class="stock-line"><legend>Item ' +
+              `<fieldset class="stock-line"><legend>${tr("Item")} ` +
               (i + 1) +
               "</legend>" +
               (known ? pair("Restock", esc(productTitle(known))) : "") +
@@ -285,14 +287,14 @@ export function tools({
               '<div class="inline">' +
               field("Quantity", "q" + i, qtyAttrs, item.qty) +
               field(
-                "Selling price (" + label + ")",
+                tr("Selling price (") + label + ")",
                 "a" + i,
                 'inputmode="decimal" required',
                 known ? known.price / 100 : item.amount,
               ) +
               "</div>" +
               field(
-                "Unit cost (" + label + ")",
+                tr("Unit cost (") + label + ")",
                 "cost" + i,
                 priceAttrs,
                 item.amount,
@@ -304,7 +306,7 @@ export function tools({
                 'maxlength="48"',
                 item.barcode || known?.barcode,
               ) +
-              '<button class="link bad" type="button" data-remove>Remove item</button></fieldset>'
+              `<button class="link bad" type="button" data-remove>${tr("Remove item")}</button></fieldset>`
             );
           })
           .join("") +
@@ -368,13 +370,14 @@ export function tools({
           );
         }
         $("#purchaseSum").textContent =
-          "Item costs: " +
+          tr("Item costs:") +
+          " " +
           (value / 100).toFixed(2) +
           (data.amount && toPaisa(data.amount) !== value
-            ? " · Differs from invoice. Check fees, tax and discounts."
+            ? " " + tr("· Differs from invoice. Check fees, tax and discounts.")
             : "");
       } catch {
-        $("#purchaseSum").textContent = "Check each quantity and cost.";
+        $("#purchaseSum").textContent = tr("Check each quantity and cost.");
       }
     };
     $("#modal form").oninput = sum;
@@ -491,7 +494,7 @@ export function tools({
       const info = await request("access-info", {});
       const linked = new Map(info.identities.map((i) => [i.provider, i.label]));
       show(
-        "Sign-in & devices",
+        tr("Sign-in & devices"),
         pair("Active sessions", info.devices) +
           (info.password ? go("password", "Change password") : "") +
           (linked.has("google")
@@ -509,7 +512,7 @@ export function tools({
             : info.phone && !(info.firebasePhone && linked.has("firebase"))
               ? go("link-phone", "Link mobile number")
               : "") +
-          '<p class="notice">On a new device choose QR sign-in. Scan that code here to approve it.</p>' +
+          `<p class="notice">${tr("On a new device choose QR sign-in. Scan that code here to approve it.")}</p>` +
           scanButton("pair", "Scan sign-in QR") +
           btn("revoke", "Sign out other devices", "primary"),
       );
@@ -521,10 +524,10 @@ export function tools({
     const v = (s) => String(s || "").replace(/([\\,;])/g, "\\$1");
     const p = db.profile || {};
     show(
-      "Business QR",
-      '<p>Share your business name, owner, phone and address. The QR contains no balances.</p><canvas class="scan-qr" id="business-qr"></canvas>' +
+      tr("Business QR"),
+      `<p>${tr("Share your business name, owner, phone and address. The QR contains no balances.")}</p><canvas class="scan-qr" id="business-qr"></canvas>` +
         pair("Business", esc(db.name)) +
-        pair("Phone", esc(p.phone || "Add in Business setup")) +
+        pair("Phone", esc(p.phone || tr("Add in Business setup"))) +
         go("print", "Print / Save PDF"),
     );
     await qr(

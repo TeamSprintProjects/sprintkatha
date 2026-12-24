@@ -182,7 +182,7 @@
   font-weight: 650;
 }
 .lens #flip {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 .lens [aria-pressed="true"] {
   background: var(--primary);

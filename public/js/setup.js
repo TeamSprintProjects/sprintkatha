@@ -37,7 +37,7 @@ function field([id, label, symbol, hint, max]) {
   if (id === "logo")
     return `<div class="entry-step" data-step="logo" hidden><h2>${tr(label)}</h2>
  <label class="logo-drop">${icon(symbol, 26)}<span><strong>${tr("Choose a logo")}</strong><small>${tr("PNG, JPG or WebP · Optional")}</small></span>
- <input aria-label="Business logo" type="file" id="setup-logo" accept="image/png,image/jpeg,image/webp"></label>
+ <input aria-label="${tr("Business logo")}" type="file" id="setup-logo" accept="image/png,image/jpeg,image/webp"></label>
  <button id="remove-logo" type="button" hidden>${tr("Remove logo")}</button>
  <p id="logo-error" role="alert"></p></div>`;
   const input = Array.isArray(hint)
@@ -48,11 +48,11 @@ function field([id, label, symbol, hint, max]) {
 function businessCard() {
   const text = (id) =>
     `<span dir="auto" data-value="${id}">${tr(placeholders[id])}</span>`;
-  return `<section class="sprint-card" aria-label="Sprint business card">
+  return `<section class="sprint-card" aria-label="${tr("Sprint business card")}">
  <svg class="guilloche" viewBox="0 0 500 260" preserveAspectRatio="none" aria-hidden="true">
  ${Array.from({ length: 31 }, (_, i) => `<path d="M${125 + i * 5} 280 C${470 - i * 4} ${215 - i * 4} ${335 + i * 9} ${155 - i * 7} 546 ${-10 + i * 6}" />`).join("")}
  </svg>
- <div class="card-brand"><span class="logo-place">${icon("store", 28)}<img hidden alt="Business logo preview"></span>
+ <div class="card-brand"><span class="logo-place">${icon("store", 28)}<img hidden alt="${tr("Business logo preview")}"></span>
  <span class="issuer"><img src="assets/sprint.svg" alt="">Sprint Katha</span></div>
  <div class="card-name">${text("name")}${text("type")}</div>
  <div class="card-lines">
@@ -72,7 +72,7 @@ export async function mountSetup(host, brand) {
     if (location.hash !== route) return;
     // Never turn a failed account lookup into a local-only business.
     host.innerHTML = `<section class="card unavailable">
-    <h1>${tr("Business setup")}</h1><p class="notice" role="alert">${esc(error.message)}</p>
+    <h1>${tr("Business setup")}</h1><p class="notice" role="alert">${esc(tr(error.message))}</p>
     <button type="button" class="primary">${tr("Retry")}</button>
     <a href="#login" class="secondary">${tr("Back to sign in")}</a></section>`;
     host.querySelector("button").onclick = () => location.reload();
@@ -170,7 +170,7 @@ export async function mountSetup(host, brand) {
     if (!file) return;
     clearLogo();
     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
-      $("#logo-error").textContent = "Choose a PNG, JPG or WebP file.";
+      $("#logo-error").textContent = tr("Choose a PNG, JPG or WebP file.");
       return;
     }
     const reader = new FileReader(),
@@ -183,14 +183,14 @@ export async function mountSetup(host, brand) {
         if (token !== revision) return;
         picture.hidden = remove.hidden = false;
         $(".logo-place svg").style.display = "none";
-        $(".logo-drop strong").textContent = "Change logo";
+        $(".logo-drop strong").textContent = tr("Change logo");
       } catch {
         if (token === revision)
-          $("#logo-error").textContent = "Choose another image.";
+          $("#logo-error").textContent = tr("Choose another image.");
       }
     };
     reader.onerror = () =>
-      ($("#logo-error").textContent = "Could not open this file.");
+      ($("#logo-error").textContent = tr("Could not open this file."));
     reader.readAsDataURL(file);
   };
   if (edit) {
@@ -227,7 +227,9 @@ export async function mountSetup(host, brand) {
       target: "setup",
       accept: (data) => {
         if (!["cnic", "contact"].includes(data.kind)) {
-          $(".setup-hint").textContent = "Choose a business card or contact.";
+          $(".setup-hint").textContent = tr(
+            "Choose a business card or contact.",
+          );
           return;
         }
         for (const [key, value] of Object.entries({
@@ -305,7 +307,7 @@ export async function mountSetup(host, brand) {
       history.replaceState(null, "", "#home");
       location.reload();
     } catch (e) {
-      $(".setup-hint").textContent = e.message;
+      $(".setup-hint").textContent = tr(e.message);
       button.disabled = false;
     }
   };

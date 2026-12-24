@@ -4,7 +4,7 @@ import {
   renderHome,
   visible,
 } from "./customize.js";
-import { changeLanguage, tr } from "./language.js";
+import { changeLanguage, entryLabel, language, tr } from "./language.js";
 import { voiceEntry, recurring, upcoming } from "./entry-tools.js";
 import {
   bookScreens,
@@ -175,7 +175,10 @@ async function update(action, data, notice = "", destination = "") {
     else render();
     lock(false);
     if (notice)
-      message(notice + (state.temporary ? " · Temporary session only" : ""));
+      message(
+        tr(notice) +
+          (state.temporary ? " " + tr("· Temporary session only") : ""),
+      );
     return true;
   } catch (e) {
     if (state.user && e.uncertain) {
@@ -203,7 +206,7 @@ function showSyncStatus() {
   if (!box) return;
   box.hidden = !syncIssue;
   if (!syncIssue) return;
-  box.querySelector("span").textContent = syncIssue;
+  box.querySelector("span").textContent = tr(syncIssue);
   const button = box.querySelector("button");
   button.disabled = polling;
   button.textContent = tr(polling ? "Checking…" : "Retry now");
@@ -313,7 +316,7 @@ async function start() {
   } catch (e) {
     root.innerHTML =
       '<section class="card unavailable"><h2>Sprint Katha</h2><p class="notice">' +
-      esc(e.message) +
+      esc(tr(e.message)) +
       "</p>" +
       btn("retry", "Retry", "primary") +
       btn("guest", "Open browser records", "secondary") +
@@ -364,7 +367,7 @@ function money(n, sign = false) {
       ? "••••••"
       : prefix +
         "<small>" +
-        esc(unit()) +
+        esc(tr(unit())) +
         "</small> " +
         currency.format(Math.abs(n) / 100)) +
     "</span>"
@@ -436,9 +439,9 @@ function transaction(t) {
   return row(
     "entry:" + stats.indices.get(t),
     t.name,
-    t.note +
+    entryLabel(t) +
       (t.wallet ? " · " + t.wallet : "") +
-      (t.category ? " · " + t.category : "") +
+      (t.category ? " · " + tr(t.category) : "") +
       (isReversed(t) ? " · " + tr("Reversed") : ""),
     '<span class="method">' +
       esc(tr(t.method)) +
@@ -658,7 +661,7 @@ function lists() {
               p.qty +
                 " " +
                 tr("in stock") +
-                (p.expiry ? " · Expiry " + p.expiry : ""),
+                (p.expiry ? " · " + tr("Expiry") + " " + p.expiry : ""),
               amount(p.price, "Per unit", lowStock(p) ? "bad" : ""),
               tile("package", lowStock(p) ? "orange" : "violet"),
             )
@@ -678,7 +681,7 @@ function lists() {
 }
 function listPage() {
   let metrics,
-    control,
+    control = "",
     tabs = [],
     label;
   if (page === "customers" || page === "suppliers") {
@@ -1015,7 +1018,7 @@ setInterval(() => {
 
 function error(text) {
   if (modal.open) {
-    $("#error").textContent = text;
+    $("#error").textContent = tr(text);
     $("#error").scrollIntoView({ block: "nearest" });
   } else message(text);
 }
@@ -1045,7 +1048,7 @@ const textField = (label, name = "name", value = "") =>
   field(label, name, 'required maxlength="48" pattern=".*\\S.*"', value);
 const rupees = (label = "Amount (Rs)", value = "") =>
   field(
-    tr(label).replace("(Rs)", "(" + unit() + ")"),
+    tr(label).replace("(Rs)", "(" + tr(unit()) + ")"),
     "amount",
     'required type="text" inputmode="decimal" maxlength="12" placeholder="0.00"',
     value,
@@ -1118,7 +1121,7 @@ function partyForm(supplier, id) {
             "0",
           )) +
       dateField(p?.due) +
-      "<details><summary>Account details and credit terms</summary>" +
+      `<details><summary>${tr("Account details and credit terms")}</summary>` +
       field(
         "Secondary phone",
         "secondary",
@@ -1214,7 +1217,7 @@ function party(id) {
         .map((o, i) =>
           row(
             "order-view:" + id + ":" + i,
-            "Purchase order #" + (i + 1),
+            tr("Purchase order #") + (i + 1),
             dayKey(o.time),
             o.received
               ? stats.reversed.has(o.received)
@@ -1228,8 +1231,8 @@ function party(id) {
         .map((q, i) =>
           row(
             "quote-view:" + id + ":" + i,
-            "Quote #" + (i + 1),
-            q.converted ? "Bill #" + q.converted : dayKey(q.time),
+            tr("Quote #") + (i + 1),
+            q.converted ? tr("Bill #") + q.converted : dayKey(q.time),
             money(q.total),
           ),
         )
@@ -1259,7 +1262,7 @@ function partyEntry(id, settle) {
         ? walletField(db, field)
         : dateField() +
           (!p.supplier && p.limit != null
-            ? pair("Limit", money(p.limit)) + overrideBox
+            ? pair("Limit", money(p.limit)) + overrideBox()
             : "")),
     "Save entry",
     (d) =>
@@ -1335,7 +1338,7 @@ function stockForm(id, seed) {
 function inventoryReport() {
   const { cost, retail, margin, unknown } = stockMetrics(db.stock);
   show(
-    "Inventory",
+    tr("Inventory"),
     pair("Products", String(db.stock.length)) +
       pair("Stock at cost", money(cost)) +
       pair("Retail value", money(retail)) +
@@ -1343,15 +1346,20 @@ function inventoryReport() {
       (unknown
         ? pair("Missing costs excluded from profit", String(unknown))
         : "") +
-      "<h3>Expiry within 30 days or expired</h3>" +
+      `<h3>${tr("Expiry within 30 days or expired")}</h3>` +
       (db.stock
         .map((p, i) =>
           expiring(p)
-            ? row("product:" + i, productTitle(p), p.expiry, p.qty + " left")
+            ? row(
+                "product:" + i,
+                productTitle(p),
+                p.expiry,
+                p.qty + " " + tr("left"),
+              )
             : "",
         )
         .join("") || empty("None")) +
-      "<h3>Low stock</h3>" +
+      `<h3>${tr("Low stock")}</h3>` +
       (lowRows() || empty("None")) +
       go("print", "Print / Save PDF"),
   );
@@ -1359,10 +1367,10 @@ function inventoryReport() {
 function reduction(id) {
   return (
     field("Discount", "discount" + id, priceAttrs) +
-    '<label>Discount type<select id="discountType' +
+    `<label>${tr("Discount type")}<select id="discountType` +
     id +
     '"><option value="flat">' +
-    esc(unit()) +
+    esc(tr(unit())) +
     '</option><option value="percent">%</option></select></label>'
   );
 }
@@ -1412,16 +1420,21 @@ function bill() {
           "minus:" + i,
           icon("minus", 15),
           "",
-          "Remove one " + productTitle(p),
+          tr("Remove one") + " " + productTitle(p),
         ) +
         '<span id="qty' +
         i +
         '">' +
         (cart[i] || 0) +
         "</span>" +
-        btn("plus:" + i, icon("plus", 15), "", "Add one " + productTitle(p)) +
+        btn(
+          "plus:" + i,
+          icon("plus", 15),
+          "",
+          tr("Add one") + " " + productTitle(p),
+        ) +
         "</div></div>" +
-        "<details><summary>Set quantity, price or discount</summary>" +
+        `<details><summary>${tr("Set quantity, price or discount")}</summary>` +
         field(
           "Quantity",
           "count" + i,
@@ -1441,11 +1454,11 @@ function bill() {
       esc(modeLabel()) +
       "</p>" +
       scanButton("bill", "Scan product") +
-      '<input type="search" id="posSearch" placeholder="Find product, size or SKU" aria-label="Find product">' +
+      `<input type="search" id="posSearch" placeholder="${tr("Find product, size or SKU")}" aria-label="${tr("Find product")}">` +
       items +
-      '<details><summary>Prices, discount &amp; tax</summary><label><input id="wholesale" type="checkbox">Use wholesale prices where available</label>' +
+      `<details><summary>${tr("Prices, discount & tax")}</summary><label><input id="wholesale" type="checkbox">${tr("Use wholesale prices where available")}</label>` +
       reduction("") +
-      '<label><input id="tax" type="checkbox">Apply product tax after discounts</label></details>' +
+      `<label><input id="tax" type="checkbox">${tr("Apply product tax after discounts")}</label></details>` +
       "<label>" +
       tr("Payment") +
       '<select id="billAccount"><option value="">' +
@@ -1466,14 +1479,14 @@ function bill() {
       '</select></label><div id="split" hidden><label>' +
       tr("Total paid now") +
       " (" +
-      esc(unit()) +
+      esc(tr(unit())) +
       ')<input id="paid" inputmode="decimal" maxlength="12" value="0"></label><p>' +
       tr(
         "Enter 0 for full credit. Any remaining amount goes to the customer’s khata.",
       ) +
       "</p>" +
       dateField() +
-      overrideBox +
+      overrideBox() +
       '<div id="availablePoints"></div>' +
       field(
         "Redeem points (1 per currency unit)",
@@ -1554,7 +1567,7 @@ function billTotal() {
         pair(payment.wallet, money(payment.funds));
     valid = total > 0;
   } catch (e) {
-    $("#error").textContent = e.message;
+    $("#error").textContent = tr(e.message);
   }
   $('[data-action="record"]').disabled = !valid;
   $('[data-action="quote"]').disabled =
@@ -1592,7 +1605,7 @@ function details(i) {
       (db.name ? pair("Business", esc(db.name)) : "") +
       pair("Account", esc(t.name)) +
       pair("Payment", esc(tr(t.method))) +
-      (t.category ? pair("Category", esc(t.category)) : "") +
+      (t.category ? pair("Category", esc(tr(t.category))) : "") +
       (t.wallet ? pair(t.wallet, money(t.funds, true)) : "") +
       (t.toWallet ? pair(t.toWallet, money(-t.funds, true)) : "") +
       (t.commission != null ? pair("Commission", money(t.commission)) : "") +
@@ -1617,7 +1630,7 @@ function details(i) {
         .map((x) => pair(productTitle(x) + " × " + x.qty, money(lineTotal(x))))
         .join("");
   show(
-    t.bill ? "Bill #" + t.bill : t.note,
+    t.bill ? tr("Bill #") + t.bill : entryLabel(t),
     content +
       (t.bill && t.lines && !reversed
         ? go("return:" + t.bill, "Return items")
@@ -1705,7 +1718,7 @@ const lowRows = () =>
       row(
         "product:" + db.stock.indexOf(x),
         productTitle(x),
-        "Low stock · " + x.qty + " left",
+        tr("Low stock ·") + " " + x.qty + " " + tr("left"),
         icon("chevron-right", 16),
         tile("package", "orange"),
       ),
@@ -1752,7 +1765,7 @@ function statement(id, from = "", to = "9999-12-31") {
         '<div class="statement"><p>' +
         dayKey(t.time) +
         " · " +
-        esc(t.note) +
+        esc(entryLabel(t)) +
         (t.description ? " · " + esc(t.description) : "") +
         "</p>" +
         pair("Change", money(t.delta, true)) +
@@ -1761,7 +1774,7 @@ function statement(id, from = "", to = "9999-12-31") {
       );
     });
   show(
-    "Account statement",
+    tr("Account statement"),
     (db.name ? pair("Business", esc(db.name)) : "") +
       pair("Account", esc(p.name)) +
       (from ? pair("Period", esc(from + " — " + to)) : "") +
@@ -1777,7 +1790,7 @@ function statement(id, from = "", to = "9999-12-31") {
 function remind(id) {
   if (state.hidden) return error("Show balances before sharing a reminder.");
   const p = stats.all[id];
-  const total = unit() + " " + currency.format(p.balance / 100);
+  const total = tr(unit()) + " " + currency.format(p.balance / 100);
   const number = (p.phone || "")
     .replace(/\D/g, "")
     .replace(/^00/, "")
@@ -1812,12 +1825,17 @@ function remind(id) {
       db.name,
   };
   show(
-    "Payment reminder",
-    pick("Language", "language", Object.keys(notes)) +
-      '<label>Message<textarea dir="auto" id="reminder" maxlength="1000" rows="5"></textarea></label>' +
+    tr("Payment reminder"),
+    pick(
+      "Language",
+      "language",
+      Object.keys(notes),
+      { en: "English", ur: "اردو", ps: "پښتو" }[language],
+    ) +
+      `<label>${tr("Message")}<textarea dir="auto" id="reminder" maxlength="1000" rows="5"></textarea></label>` +
       (number ? pair("Recipient", "+" + esc(number)) : "") +
-      '<a id="waReminder" class="primary share" target="_blank" rel="noopener noreferrer">Open WhatsApp</a>' +
-      (number ? '<a id="smsReminder" class="link">Open SMS</a>' : "") +
+      `<a id="waReminder" class="primary share" target="_blank" rel="noopener noreferrer">${tr("Open WhatsApp")}</a>` +
+      (number ? `<a id="smsReminder" class="link">${tr("Open SMS")}</a>` : "") +
       go("copy-reminder", "Copy message"),
   );
   const select = $("#modal [name=language]"),
@@ -1861,7 +1879,7 @@ function report() {
         }
       }
       show(
-        "Cash report",
+        tr("Cash report"),
         (db.name ? pair("Business", esc(db.name)) : "") +
           pair("Period", d.from + " — " + d.to) +
           pair("Opening cash", money(opening)) +
@@ -1870,7 +1888,7 @@ function report() {
           pair("Closing cash", money(opening + incoming - outgoing)) +
           go("print", "Print / Save PDF") +
           btn("csv", "Download transactions (CSV)", "link") +
-          "<h3>Transactions</h3>" +
+          `<h3>${tr("Transactions")}</h3>` +
           (rows.map(transaction).join("") ||
             empty("No entries in this period.")),
       );
@@ -1995,8 +2013,8 @@ async function accountForm(action) {
         historyHome();
         if (result.recovery)
           show(
-            "Save your recovery code",
-            "<p>Store this code somewhere private. You’ll need it to reset your password. It’s shown only once.</p>" +
+            tr("Save your recovery code"),
+            `<p>${tr("Store this code somewhere private. You’ll need it to reset your password. It’s shown only once.")}</p>` +
               '<code class="recovery">' +
               esc(result.recovery) +
               "</code>" +
@@ -2028,8 +2046,8 @@ function historyHome() {
 function importForm() {
   if (state.hidden) return message("Show balances before importing.");
   show(
-    "Import records",
-    '<p>Choose a Sprint Katha JSON export. This creates a separate business and leaves existing records intact.</p><label>Backup file<input id="backup" type="file" accept=".json,application/json"></label>',
+    tr("Import records"),
+    `<p>${tr("Choose a Sprint Katha JSON export. This creates a separate business and leaves existing records intact.")}</p><label>${tr("Backup file")}<input id="backup" type="file" accept=".json,application/json"></label>`,
   );
   $("#backup").onchange = async (e) => {
     const file = e.target.files[0];
@@ -2125,7 +2143,7 @@ function staffDetails(index) {
       "<h3>" +
       tr("Attendance") +
       "</h3>" +
-      (attendance.map(([day, status]) => pair(day, esc(status))).join("") ||
+      (attendance.map(([day, status]) => pair(day, esc(tr(status)))).join("") ||
         empty("No attendance recorded")) +
       "<h3>" +
       tr("Payments") +
@@ -2152,7 +2170,7 @@ function attendanceForm(id) {
       ),
     "Save attendance",
     (d) => update("attendance", { ...d, id }, "Attendance saved"),
-    person.name + " · Choose a date to add or update attendance.",
+    person.name + " · " + tr("Choose a date to add or update attendance."),
   );
   const day = $('[name="day"]');
   day.onchange = () => {
@@ -2185,7 +2203,7 @@ function scanTools() {
     stockForm,
     cashForm,
     update,
-    label: unit(),
+    label: tr(unit()),
     addToCart(data) {
       const i = stockIndex(db.stock, data);
       if (i < 0)
@@ -2432,7 +2450,7 @@ async function route(action) {
               row(
                 "repeat:" + r.number,
                 r.t.name,
-                r.status + " · " + r.due,
+                tr(r.status) + " · " + r.due,
                 money(Math.abs(r.t.cash || r.t.funds)),
               ),
             )
@@ -2501,11 +2519,13 @@ async function route(action) {
       const t = db.entries[i],
         number = db.entries.length - i;
       return form(
-        "Reverse entry #" + number,
-        pair(t.note, esc(t.name)) +
+        tr("Reverse entry #") + number,
+        pair(entryLabel(t), esc(t.name)) +
           pair("Cash adjustment", money(-t.cash, true)) +
           (t.delta ? pair("Khata adjustment", money(-t.delta, true)) : "") +
-          (t.lines ? "<p>Sold quantities will return to stock.</p>" : "") +
+          (t.lines
+            ? `<p>${tr("Sold quantities will return to stock.")}</p>`
+            : "") +
           field("Reason", "reason", 'required maxlength="80"'),
         "Confirm reversal",
         (d) => update("reverse", { ...d, number }, "Reversal recorded"),
@@ -2528,7 +2548,7 @@ async function route(action) {
     case "copy-reminder":
       try {
         await navigator.clipboard.writeText($("#reminder").value);
-        $('[data-action="copy-reminder"]').textContent = "Copied";
+        $('[data-action="copy-reminder"]').textContent = tr("Copied");
       } catch {
         error("Select the message and copy it manually.");
       }
@@ -2541,7 +2561,7 @@ async function route(action) {
     case "copy-code":
       try {
         await navigator.clipboard.writeText($(".recovery").textContent);
-        $('[data-action="copy-code"]').textContent = "Copied";
+        $('[data-action="copy-code"]').textContent = tr("Copied");
       } catch {
         error("Select the code and copy it manually.");
       }
@@ -2582,7 +2602,7 @@ async function route(action) {
             'type="month" required',
             c || dayKey(Date.now()).slice(0, 7),
           ) +
-          '<label><input type="checkbox" name="advance">Salary advance</label>' +
+          `<label><input type="checkbox" name="advance">${tr("Salary advance")}</label>` +
           field("Note (optional)", "note", 'maxlength="80"'),
         "Record cash out",
         (d) =>

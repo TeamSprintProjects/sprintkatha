@@ -71,3 +71,32 @@ test("Pakistani Pashto date labels follow Karachi local time", () => {
     changeLanguage("en");
   }
 });
+
+test("Edit links stays through redraws on the first visit and moves to Settings on later visits", async (t) => {
+  const store = new Map();
+  const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+  Object.defineProperty(globalThis, "localStorage", {
+    configurable: true,
+    value: {
+      getItem: (key) => store.get(key) ?? null,
+      setItem: (key, value) => store.set(key, value),
+    },
+  });
+  t.after(() => {
+    if (original) Object.defineProperty(globalThis, "localStorage", original);
+    else delete globalThis.localStorage;
+  });
+  const render = (mod) => {
+    const grid = { dataset: {} };
+    mod.renderHome({
+      querySelector: (selector) => (selector === ".links" ? grid : {}),
+    });
+    return grid.innerHTML;
+  };
+  const first = await import("../public/js/customize.js?first");
+  assert.match(render(first), /edit-links/);
+  assert.match(render(first), /edit-links/);
+  const next = await import("../public/js/customize.js?next");
+  assert.doesNotMatch(render(next), /edit-links/);
+  assert.match(next.displaySettings(), /data-action="customize"/);
+});

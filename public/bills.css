@@ -18,7 +18,7 @@
   content: "";
   position: absolute;
   width: 1px;
-  left: calc(-1 * var(--gap));
+  inset-inline-start: calc(-1 * var(--gap));
   height: 34px;
   background: var(--border);
 }

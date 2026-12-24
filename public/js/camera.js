@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 import { reviewScan, highlight } from "./scan-review.js";
 import { title, icon } from "./ui.js";
 import { preference } from "./session.js";
@@ -37,38 +38,39 @@ export function camera({
 }) {
   const panel = document.createElement("dialog");
   panel.className = "camera-panel";
-  panel.setAttribute("aria-label", "Sprint Camera");
+  panel.setAttribute("aria-label", tr("Sprint Camera"));
   panel.innerHTML =
     title(
-      "Sprint Camera",
-      '<button class="tool" id="stop" aria-label="Close camera">' +
+      tr("Sprint Camera"),
+      `<button class="tool" id="stop" aria-label="${tr("Close camera")}">` +
         icon("x") +
         "</button>",
     ) +
     `<div class="inner">
     <div class="viewfinder"><video muted autoplay playsinline></video><canvas class="text-layer" hidden></canvas><div class="scan-guide"></div></div>
-    <button type="button" class="link" id="read-live" hidden>Review detected text</button>
+    <button type="button" class="link" id="read-live" hidden>${tr("Review detected text")}</button>
     <div class="lens" hidden>
-      <button type="button" id="zoom" aria-label="Change zoom">1×</button>
-      <button type="button" id="torch" aria-pressed="false" hidden>Light</button>
-      <button type="button" id="flip" hidden>Switch camera</button>
+      <button type="button" id="zoom" aria-label="${tr("Change zoom")}">1×</button>
+      <button type="button" id="torch" aria-pressed="false" hidden>${tr("Light")}</button>
+      <button type="button" id="flip" hidden>${tr("Switch camera")}</button>
     </div>
-    <p class="scan-status" role="status">Allow camera access, or choose a photo.</p>
-    <div class="inline"><button type="button" id="capture" class="primary" disabled>${icon("scan")} Capture</button>
-    <button id="upload" type="button" class="secondary">Choose photo</button></div>
+    <p class="scan-status" role="status">${tr("Allow camera access, or choose a photo.")}</p>
+    <div class="inline"><button type="button" id="capture" class="primary" disabled>${icon("scan")} ${tr("Capture")}</button>
+    <button id="upload" type="button" class="secondary">${tr("Choose photo")}</button></div>
     <input id="photo" type="file" accept="image/*" hidden>
     <input id="take" type="file" accept="image/*" capture="environment" hidden>
-    <button type="button" class="link" id="retry" hidden>Retry live camera</button>
-    <label>Read as<select id="mode">${Object.entries(modes)
+    <button type="button" class="link" id="retry" hidden>${tr("Retry live camera")}</button>
+    <label>${tr("Read as")}<select id="mode">${Object.entries(modes)
       .map(
-        ([key, label]) => '<option value="' + key + '">' + label + "</option>",
+        ([key, label]) =>
+          '<option value="' + key + '">' + tr(label) + "</option>",
       )
       .join("")}</select></label>
-    <details><summary>Paste text or a code</summary>
-    <div class="still" hidden><div></div><button type="button" id="rotate" class="secondary">Rotate &amp; retry</button></div>
-    <textarea rows="4" maxlength="30000" autocomplete="off" spellcheck="false" aria-label="Scanned text"></textarea>
-    <button id="paste" class="secondary" type="button">Read details</button></details>
-    <p class="quiet">Images stay on this device. Review details before saving. Keep bank cards out of view.</p></div>`;
+    <details><summary>${tr("Paste text or a code")}</summary>
+    <div class="still" hidden><div></div><button type="button" id="rotate" class="secondary">${tr("Rotate & retry")}</button></div>
+    <textarea dir="auto" rows="4" maxlength="30000" autocomplete="off" spellcheck="false" aria-label="${tr("Scanned text")}"></textarea>
+    <button id="paste" class="secondary" type="button">${tr("Read details")}</button></details>
+    <p class="quiet">${tr("Images stay on this device. Review details before saving. Keep bank cards out of view.")}</p></div>`;
   document.body.append(panel);
   const $ = (s) => panel.querySelector(s);
   const video = $("video"),
@@ -99,7 +101,8 @@ export function camera({
   let previous,
     stableSince = 0,
     nextText = 0;
-  const say = (message) => {
+  const say = (text) => {
+    const message = tr(text);
     if (!closed && status.textContent !== message) status.textContent = message;
   };
   const live = () => stream && video.readyState >= 2 && video.videoWidth > 0;
@@ -118,7 +121,7 @@ export function camera({
     overlay.hidden = reviewText.hidden = false;
     reviewText.onclick = () => {
       paste.value = output.text.slice(0, 30000);
-      $("summary").textContent = "Check or correct scanned text";
+      $("summary").textContent = tr("Check or correct scanned text");
       details.open = true;
       paste.scrollIntoView({ block: "nearest" });
     };
@@ -249,7 +252,9 @@ export function camera({
   async function readDocument(image, id, manual, reference, productCode) {
     controls(true);
     say("Reading text on this device…");
-    ocr ??= textReader(language, (n) => say("Reading text · " + n + "%"));
+    ocr ??= textReader(language, (n) =>
+      say(tr("Reading text ·") + " " + n + "%"),
+    );
     let best,
       candidate,
       disagreement = false;
@@ -290,7 +295,7 @@ export function camera({
       $(".still div").replaceChildren(image);
       $(".still").hidden = false;
       paste.value = best.text.slice(0, 30000);
-      $("summary").textContent = "Check or correct scanned text";
+      $("summary").textContent = tr("Check or correct scanned text");
       details.open = true;
       say("Unclear scan. Rotate the photo, correct the text or try again.");
       $(".still").scrollIntoView({ block: "nearest" });
@@ -432,7 +437,7 @@ export function camera({
   details.ontoggle = () => {
     interrupt();
     if (!details.open) {
-      $("summary").textContent = "Paste text or a code";
+      $("summary").textContent = tr("Paste text or a code");
       $(".still div").replaceChildren();
       $(".still").hidden = true;
       paste.value = "";
@@ -492,7 +497,7 @@ export function camera({
     release();
     view.hidden = true;
     $("#retry").hidden = false;
-    capture.textContent = "Take photo";
+    capture.textContent = tr("Take photo");
     controls(busy);
     if (!busy) say(message);
   }
@@ -502,7 +507,7 @@ export function camera({
     const token = lensId;
     view.hidden = false;
     $("#retry").hidden = true;
-    capture.innerHTML = icon("scan") + " Capture";
+    capture.innerHTML = icon("scan") + " " + tr("Capture");
     capture.disabled = true;
     flip.hidden = torch.hidden = true;
     torch.setAttribute("aria-pressed", "false");

@@ -163,17 +163,17 @@ function shell(db) {
   const nav = ([id, label, symbol]) =>
     btn(id, icon(symbol, 21) + "<span>" + tr(label) + "</span>");
   return `<button data-action="skip" class="skip">${tr("Skip to content")}</button>
- <aside>${btn("home", brand, "mark", "Sprint Katha home")}<nav aria-label="${tr("Main")}">${mainMenu
+ <aside>${btn("home", brand, "mark", "Sprint Katha home")}<nav aria-label="${tr("Main")}">${menu
    .map(nav)
    .join("")}</nav>
- <footer>${footerMenu.map(nav).join("")}${btn("switch", ownerIcon(db.owner), "profile", switchTitle(db.owner))}</footer></aside>
+ <footer>${btn("switch", ownerIcon(db.owner), "profile", switchTitle(db.owner))}</footer></aside>
  <div class="shell"><header>
  ${btn("home", brand + "Sprint Katha", "brand")}
  ${btn("switch", '<span class="store">' + icon("store", 18) + "</span><span>" + tr("Switch business") + "</span>" + icon("chevron-down", 15), "switch", "Switch business")}
  ${btn("search", icon("search", 18) + "<span>" + tr("Search anything…") + "</span><kbd>Ctrl K</kbd>", "search", "Search")}
  <div class="tools">${themeButton()}${tool("calc", "calculator", "Calculator")}${tool("hide", "eye", "Hide balances")}${tool("alerts", "bell", "Notifications")}${tool("search", "search", "Search", "mobile")}</div>
  </header>
- <main id="main" tabindex="-1"><p class="warning" hidden>Storage unavailable. Changes will be lost when this tab closes.</p>
+ <main id="main" tabindex="-1"><p class="warning" hidden>${tr("Storage unavailable. Changes will be lost when this tab closes.")}</p>
   <div id="sync-status" role="status" hidden><span></span>${btn("sync", "Retry now")}</div>
   <div id="home-intro" hidden>${heading(db, "home")}${quickLinks()}</div>
   <div id="page-content"></div></main></div>
@@ -196,12 +196,19 @@ export function renderLayout(root, content, page, db, hidden, unread, canSave) {
       ? page
       : "more";
   for (const button of root.querySelectorAll(
-    "aside nav button, aside footer button:not(.profile), .bottom button",
+    "aside nav button, .bottom button",
   )) {
     const active =
       button.dataset.action === (button.closest(".bottom") ? mobilePage : page);
-    if (active) button.setAttribute("aria-current", "page");
-    else button.removeAttribute("aria-current");
+    if (active) {
+      if (
+        !button.hasAttribute("aria-current") &&
+        button.closest("aside") &&
+        button.offsetWidth
+      )
+        button.scrollIntoView({ block: "nearest" });
+      button.setAttribute("aria-current", "page");
+    } else button.removeAttribute("aria-current");
   }
   const profile = root.querySelector(".profile");
   const ownerTitle = switchTitle(db.owner);

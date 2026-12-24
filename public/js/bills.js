@@ -1,4 +1,4 @@
-import { tr } from "./language.js";
+import { entryLabel, tr } from "./language.js";
 import { invoiceTotal } from "./books.js";
 import { productTitle, searchable } from "./units.js";
 import { lineTotal } from "./pricing.js";
@@ -51,7 +51,7 @@ export function receipt(t, business, number, reversed, money) {
   const items = (t.lines || [])
     .map(
       (line) => `
-    <li><span>${esc(productTitle(line))}<small>${esc(line.qty)} × ${money(line.price)}${line.discount ? " · Discount " + money(line.discount) : ""}${line.tax ? " · Tax " + money(line.tax) : ""}</small></span>
+    <li><span>${esc(productTitle(line))}<small>${esc(line.qty)} × ${money(line.price)}${line.discount ? " · " + tr("Discount") + " " + money(line.discount) : ""}${line.tax ? " · " + tr("Tax") + " " + money(line.tax) : ""}</small></span>
         ${money(lineTotal(line))}</li>`,
     )
     .join("");
@@ -66,8 +66,8 @@ export function receipt(t, business, number, reversed, money) {
     <div class="receipt-total">${pair("Bill total", money(invoiceTotal(t)))}</div>
     ${pair("Paid at sale", money(t.cash + (t.funds || 0)))}${t.wallet ? pair(t.wallet, money(t.funds)) + pair("Cash", money(t.cash)) : ""}
     ${pair("Added to khata", money(t.delta))}
-    ${reversed ? pair("Original payment", esc(t.method)) : ""}
+    ${reversed ? pair("Original payment", esc(tr(t.method))) : ""}
     ${t.description ? pair("Note", esc(t.description)) : ""}
-    <p class="receipt-reference">${tr("Entry")} #${number} · ${esc(t.note)}</p>
+    <p class="receipt-reference">${tr("Entry")} #${number} · ${esc(entryLabel(t))}</p>
   </article>`;
 }

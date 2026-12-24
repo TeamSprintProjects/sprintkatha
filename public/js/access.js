@@ -70,7 +70,9 @@ export async function activate(screen, query) {
   const fail = (e) => {
     if (!box?.isConnected) return;
     if (screen === "google" || screen === "oauth")
-      $(".signin .subtitle").textContent = "Could not finish Google sign-in.";
+      $(".signin .subtitle").textContent = tr(
+        "Could not finish Google sign-in.",
+      );
     box.textContent = authMessage(e);
   };
   try {
@@ -140,8 +142,9 @@ export async function activate(screen, query) {
     ) {
       if (!config.firebase) throw Error("Firebase sign-in is unavailable.");
       if (screen === "google") {
-        $(".signin .subtitle").textContent =
-          "Choose a Google account to continue.";
+        $(".signin .subtitle").textContent = tr(
+          "Choose a Google account to continue.",
+        );
         box.insertAdjacentHTML(
           "beforebegin",
           '<button class="choice google" id="firebase-google" disabled>' +
@@ -208,13 +211,13 @@ export async function activate(screen, query) {
           } else proof = await request("phone-start", { phone, link });
           if (!form.isConnected) return;
           form.innerHTML =
-            '<label class="phone-label" for="sms">6-digit code sent to ' +
+            `<label class="phone-label" for="sms">${tr("6-digit code sent to")} ` +
             esc(phone) +
             "</label>" +
             '<div class="phone-field"><input id="sms" name="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" required maxlength="6"></div>' +
             '<button class="choice phone">' +
             tr("Verify number") +
-            '</button><button type="button" class="link" id="again" disabled>Resend in 60s</button>';
+            `</button><button type="button" class="link" id="again" disabled>${tr("Resend in 60s")}</button>`;
           form.code.focus();
           let seconds = 60;
           const again = $("#again");
@@ -226,7 +229,7 @@ export async function activate(screen, query) {
               again.textContent = tr("Request another code");
               return;
             }
-            again.textContent = "Resend in " + seconds + "s";
+            again.textContent = tr("Resend in") + " " + seconds + tr("s");
           }, 1000);
           stop = () => clearInterval(timer);
         } catch (e) {
@@ -259,12 +262,13 @@ export async function activate(screen, query) {
           const seconds = Math.ceil((expires - Date.now()) / 1000);
           if (seconds < 1) throw Error("Code expired. Start again.");
           $("#pair-status").textContent =
-            "Waiting for approval · " + seconds + "s";
+            tr("Waiting for approval ·") + " " + seconds + tr("s");
           const result = await request("pair-status", credentials);
           if (closed) return;
           if (result.approved) {
             canvas.hidden = true;
-            $("#pair-status").textContent = "Approved for " + result.account;
+            $("#pair-status").textContent =
+              tr("Approved for") + " " + result.account;
             const finish = $("#pair-finish");
             finish.hidden = false;
             finish.onclick = async () => {
@@ -301,7 +305,7 @@ export const phoneScreen = (
 <button class="choice phone">${tr("Send code")} ${icon("arrow-right", 18)}</button></form>`;
 export const deviceScreen = () => `<h1>${tr("Connect this device")}</h1>
 <p class="subtitle">${tr("On your signed-in phone, open Sprint Camera and scan this QR. Compare the six digits before approving.")}</p>
-<canvas class="scan-qr" id="device-qr" aria-label="One-time sign-in QR"></canvas>
+<canvas class="scan-qr" id="device-qr" aria-label="${tr("One-time sign-in QR")}"></canvas>
 <strong class="compare" id="compare"></strong><p id="pair-status" role="status"></p>
 <button class="choice phone" id="pair-finish" hidden>${tr("Sign in on this device")}</button>
 <button class="link" id="refresh-pair" type="button">${tr("Get a new code")}</button>`;

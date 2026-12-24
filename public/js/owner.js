@@ -1,3 +1,4 @@
+import { entryLabel, tr } from "./language.js";
 import { request } from "./session.js";
 import { esc, icon, themeButton, fmt } from "./ui.js";
 
@@ -39,9 +40,9 @@ const titles = {
 const field = (name, value) =>
   `<div><dt>${esc(name)}</dt><dd>${esc(value)}</dd></div>`;
 const metric = (label, value, symbol) =>
-  `<article><span>${icon(symbol, 18)}${esc(label)}</span><strong>${esc(value)}</strong></article>`;
+  `<article><span>${icon(symbol, 18)}${esc(tr(label))}</span><strong>${esc(value)}</strong></article>`;
 const button = (action, title, extra = "") =>
-  `<button type="button" data-op="${action}" ${extra}>${title}</button>`;
+  `<button type="button" data-op="${action}" ${extra}>${tr(title)}</button>`;
 const listRow = (i, symbol, title, small, info) =>
   button(
     "open",
@@ -50,11 +51,14 @@ const listRow = (i, symbol, title, small, info) =>
   );
 function record({ item, position }, money) {
   const heading = item.bill
-    ? "Bill #" + item.bill + " · " + item.name
+    ? tr("Bill #") + item.bill + " · " + item.name
     : item.name;
   const meta = item.time
-    ? when(item.time) + " · " + item.note
-    : item.role || item.phone || item.barcode || "No. " + (position + 1);
+    ? when(item.time) + " · " + entryLabel(item)
+    : item.role ||
+      item.phone ||
+      item.barcode ||
+      tr("No.") + " " + (position + 1);
   const value = item.bill
     ? money(item.cash + item.delta)
     : item.qty != null
@@ -76,11 +80,11 @@ function record({ item, position }, money) {
         return "";
       const label = titles[key] || key[0].toUpperCase() + key.slice(1);
       if (key === "cnic")
-        return `<div><dt>CNIC</dt><dd>${esc(v)} ${button("reveal", "Show ID", `data-position="${position}"`)}</dd></div>`;
+        return `<div><dt>${tr("CNIC")}</dt><dd>${esc(v)} ${button("reveal", "Show ID", `data-position="${position}"`)}</dd></div>`;
       if (amounts.has(key)) v = money(v);
       else if (key === "created" || key === "time") v = when(v);
       else if (key === "staff" || key === "party") v += 1;
-      return field(label, v);
+      return field(tr(label), v);
     })
     .join("");
   const lines = (item.lines || [])
@@ -97,12 +101,12 @@ function record({ item, position }, money) {
     .map(([d, v]) => field(d, v))
     .join("");
   return `<details class="ow-record"><summary class="ow-row"><span class="ow-number">#${position + 1}</span><span class="ow-name">${esc(heading)}<small>${esc(meta)}</small></span><span class="ow-info">${esc(value)}</span>${icon("chevron-down", 16)}</summary>
-  <dl>${fields}</dl>${lines ? "<h3>Bill items</h3><dl>" + lines + "</dl>" : ""}${attendance ? "<h3>Attendance</h3><dl>" + attendance + "</dl>" : ""}</details>`;
+  <dl>${fields}</dl>${lines ? `<h3>${tr("Bill items")}</h3><dl>` + lines + "</dl>" : ""}${attendance ? `<h3>${tr("Attendance")}</h3><dl>` + attendance + "</dl>" : ""}</details>`;
 }
 function content(state, data) {
   const { view, category, query = "", offset = 0 } = state;
   const { rows, stats, shop } = data;
-  let title = "Owner dashboard",
+  let title = tr("Owner dashboard"),
     detail = "",
     list = "",
     label = "Accounts";
@@ -115,28 +119,31 @@ function content(state, data) {
           "user",
           a.email,
           count(a.devices) +
-            (a.devices === 1 ? " active session" : " active sessions"),
-          count(a.shops) + (a.shops === 1 ? " business" : " businesses"),
+            (a.devices === 1
+              ? " " + tr("active session")
+              : " " + tr("active sessions")),
+          count(a.shops) +
+            (a.shops === 1 ? " " + tr("business") : " " + tr("businesses")),
         ),
       )
       .join("");
   } else if (view === "account") {
     title = data.email;
     label = "Businesses";
-    detail = `<div class="ow-about"><dl>${field("Account ID", state.account)}${data.methods.map((m) => field(m.provider, m.label)).join("")}</dl></div>`;
+    detail = `<div class="ow-about"><dl>${field(tr("Account ID"), state.account)}${data.methods.map((m) => field(m.provider, m.label)).join("")}</dl></div>`;
     list = rows
       .map((s, i) =>
         listRow(
           i,
           "store",
-          s.name || "Setup incomplete",
+          s.name || tr("Setup incomplete"),
           s.owner || "—",
-          count(s.entries) + " transactions",
+          count(s.entries) + " " + tr("transactions"),
         ),
       )
       .join("");
   } else {
-    title = shop.name || "Setup incomplete";
+    title = shop.name || tr("Setup incomplete");
     label = tabs[category];
     const profile = shop.profile;
     const currency = profile.currency || "PKR";
@@ -145,11 +152,11 @@ function content(state, data) {
     const logo = /^data:image\/(?:png|jpeg|webp);base64,[A-Za-z0-9+/]+=*$/.test(
       profile.logo || "",
     )
-      ? `<img src="${esc(profile.logo)}" alt="Shop logo"/>`
+      ? `<img src="${esc(profile.logo)}" alt="${tr("Shop logo")}"/>`
       : "";
-    detail = `<div class="ow-about">${logo}<dl>${field("Owner", shop.owner || "—")}${field("Business type", profile.type || "—")}${field("Phone", profile.phone || "—")}${field("Address", profile.address || "—")}${field("Business ID", shop.id)}${field("Revision", shop.revision)}</dl></div>
+    detail = `<div class="ow-about">${logo}<dl>${field(tr("Owner"), shop.owner || "—")}${field(tr("Business type"), tr(profile.type) || "—")}${field(tr("Phone"), profile.phone || "—")}${field(tr("Address"), profile.address || "—")}${field(tr("Business ID"), shop.id)}${field(tr("Revision"), shop.revision)}</dl></div>
     <div class="ow-metrics">${metric("Opening cash", money(shop.opening), "wallet")}${metric("Cash in hand", money(stats.cash), "banknote")}${metric("Transactions", count(stats.entries), "book-open")}${metric("Bills", count(stats.bills), "receipt-text")}</div>
-    <nav aria-label="Business records">${Object.entries(tabs)
+    <nav aria-label="${tr("Business records")}">${Object.entries(tabs)
       .map(([key, name]) =>
         button(
           "tab",
@@ -162,13 +169,13 @@ function content(state, data) {
   }
   const placeholder =
     view === "accounts"
-      ? "Email, shop or owner"
-      : "Search " + label.toLowerCase();
-  return `<div class="ow-sub">${view === "accounts" ? "Service overview" : button("back", icon("arrow-left", 16) + (view === "shop" ? "Businesses" : "Accounts"))}</div>
+      ? tr("Email, shop or owner")
+      : tr("Search") + " " + tr(label).toLowerCase();
+  return `<div class="ow-sub">${view === "accounts" ? tr("Service overview") : button("back", icon("arrow-left", 16) + tr(view === "shop" ? "Businesses" : "Accounts"))}</div>
   <h1 tabindex="-1">${esc(title)}</h1>${detail}
-  <section class="ow-list"><div class="ow-tools"><h2>${esc(label)}</h2>${view === "account" ? "" : `<form role="search"><input type="search" name="term" aria-label="${placeholder}" placeholder="${placeholder}" maxlength="120" value="${esc(query)}"><button aria-label="Search">${icon("search", 19)}</button></form>`}</div>
-  ${list || '<p class="ow-empty">No records found.</p>'}
-  <div class="ow-pages"><span>${rows.length ? count(offset + 1) + "–" + count(offset + rows.length) : "0 results"}</span>${offset ? button("prev", "Previous") : ""}${data.more ? button("next", "Next") : ""}</div></section>`;
+  <section class="ow-list"><div class="ow-tools"><h2>${esc(tr(label))}</h2>${view === "account" ? "" : `<form role="search"><input type="search" name="term" aria-label="${placeholder}" placeholder="${placeholder}" maxlength="120" value="${esc(query)}"><button aria-label="${tr("Search")}">${icon("search", 19)}</button></form>`}</div>
+  ${list || `<p class="ow-empty">${tr("No records found.")}</p>`}
+  <div class="ow-pages"><span>${rows.length ? count(offset + 1) + "–" + count(offset + rows.length) : tr("0 results")}</span>${offset ? button("prev", "Previous") : ""}${data.more ? button("next", "Next") : ""}</div></section>`;
 }
 
 window.addEventListener("pageshow", (e) => {
@@ -208,7 +215,7 @@ export function mountOwner(container) {
     if (document.hidden) {
       shell.hidden = true;
       for (const el of shell.querySelectorAll("[data-restored]"))
-        el.textContent = "Hidden";
+        el.textContent = tr("Hidden");
     } else if (expiry && Date.now() >= expiry) exit();
     else if (current) show(current);
     else shell.hidden = false;
@@ -233,7 +240,7 @@ export function mountOwner(container) {
     if (e.status === 401 || e.status === 403) return exit();
     shell.hidden = false;
     shell.innerHTML =
-      '<p role="alert">Unable to load records.</p>' +
+      `<p role="alert">${tr("Unable to load records.")}</p>` +
       button("retry", "Try again") +
       button("logout", "Sign out");
   }
@@ -250,12 +257,12 @@ export function mountOwner(container) {
         timer = setInterval(tick, 1000);
       }
       shell.innerHTML = `<div class="ow-top"><strong><img width="26" src="assets/sprint.svg" alt="">Sprint Katha</strong>
-        <span>${icon("shield-check", 16)}Read only</span>
-        <time aria-label="Session remaining"></time>${themeButton()}${button("logout", "Sign out")}</div>
+        <span>${icon("shield-check", 16)}${tr("Read only")}</span>
+        <time aria-label="${tr("Session remaining")}"></time>${themeButton()}${button("logout", "Sign out")}</div>
         <div role="main">${content(state, data)}</div>
-        <p class="ow-foot">${icon("lock-keyhole", 16)} Private records · Access is logged</p>`;
+        <p class="ow-foot">${icon("lock-keyhole", 16)} ${tr("Private records · Access is logged")}</p>`;
       shell.hidden = document.hidden;
-      document.title = "Owner dashboard · Sprint Katha";
+      document.title = tr("Owner dashboard") + " · Sprint Katha";
       tick();
       shell.querySelector("h1")?.focus({ preventScroll: true });
       window.scrollTo(0, 0);
@@ -282,7 +289,7 @@ export function mountOwner(container) {
         exit();
       } catch {
         shell.innerHTML =
-          '<p role="alert">Could not sign out. Check your connection.</p>' +
+          `<p role="alert">${tr("Could not sign out. Check your connection.")}</p>` +
           button("logout", "Retry sign out");
       }
       return;

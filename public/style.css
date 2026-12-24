@@ -86,7 +86,7 @@ main:focus {
 .skip {
   position: fixed;
   top: -100px;
-  left: 10px;
+  inset-inline-start: 10px;
   background: var(--surface);
   color: white;
   padding: 14px;
@@ -245,6 +245,8 @@ footer {
   gap: 4px;
 }
 aside nav {
+  min-height: 0;
+  overflow-y: auto;
   margin-top: 8px;
 }
 nav button,
@@ -286,11 +288,9 @@ aside .icon {
     height: 32px;
   }
 }
-@media (max-height: 630px) {
-  aside nav {
-    min-height: 96px;
-    overflow-y: auto;
-  }
+aside nav button,
+aside footer {
+  flex-shrink: 0;
 }
 aside nav button:hover,
 footer button:hover,
@@ -309,12 +309,12 @@ footer {
   padding-top: 8px;
   border-top: 1px solid var(--border);
 }
-aside footer [data-action="installments"] {
+aside nav [data-action="installments"] {
   font-size: 10.5px;
   letter-spacing: -0.3px;
 }
 .profile {
-  border-top: 1px solid var(--border);
+  border-top: 0;
   border-radius: 0;
   padding-block: 10px 0;
   margin-top: 4px;

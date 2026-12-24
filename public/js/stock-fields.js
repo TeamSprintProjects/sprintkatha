@@ -4,7 +4,12 @@ import { presets, productTitle, extended } from "./units.js";
 import { businessTypes, suggestItems } from "./catalog.js";
 import { dayKey, DAY } from "./ledger.js";
 const options = (values) =>
-  values.map((v) => '<option value="' + esc(v) + '"></option>').join("");
+  values
+    .map(
+      (v) =>
+        '<option value="' + esc(v) + '" label="' + esc(tr(v)) + '"></option>',
+    )
+    .join("");
 export const qtyAttrs =
   'type="number" step="0.001" min="0.001" max="999999999" inputmode="decimal" required';
 export const priceAttrs = 'inputmode="decimal" maxlength="12"';
@@ -67,7 +72,7 @@ export function stockEditor(
   const type = p.category || db.profile?.type || "Retail shop";
   const amount = (k) => (item?.[k] == null ? "" : item[k] / 100);
   const suppliers =
-    '<label>Supplier<select name="supplier"><option value="">Unassigned</option>' +
+    `<label>${tr("Supplier")}<select name="supplier"><option value="">${tr("Unassigned")}</option>` +
     stats.suppliers
       .map(
         (s) =>
@@ -89,7 +94,7 @@ export function stockEditor(
         textField("Product name", "name", p.name)) +
       '<div class="stock-catalog"><label>' +
       tr("Suggested items by category") +
-      '<select name="category"></select></label><div class="suggestions" role="group" aria-label="Product suggestions"></div></div>' +
+      `<select name="category"></select></label><div class="suggestions" role="group" aria-label="${tr("Product suggestions")}"></div></div>` +
       measurements(field, "", p, !!item) +
       '<div id="presetLists">' +
       suggestions(type, db.stock) +
@@ -102,7 +107,7 @@ export function stockEditor(
         item ? "0" : (p.qty ?? "1"),
       ) +
       rupees("Selling price per unit (Rs)", item ? amount("price") : p.amount) +
-      "<details><summary>Cost, supplier, batch and alerts</summary>" +
+      `<details><summary>${tr("Cost, supplier, batch and alerts")}</summary>` +
       field("SKU / item code", "sku", 'maxlength="48"', p.sku) +
       field("Brand", "brand", 'maxlength="48"', p.brand) +
       suppliers +
@@ -139,7 +144,7 @@ export function stockEditor(
             .reverse()
             .map((m) =>
               pair(
-                dayKey(m.time) + " · " + m.reason + " · " + m.note,
+                dayKey(m.time) + " · " + tr(m.reason) + " · " + m.note,
                 String(m.qty),
               ),
             )
@@ -151,7 +156,7 @@ export function stockEditor(
   if (item) {
     host.querySelector(".suggestions").remove();
     for (const c of new Set([...businessTypes, type]))
-      select.add(new Option(c, c));
+      select.add(new Option(tr(c), c));
     select.value = type;
   } else
     suggestItems(
@@ -172,7 +177,7 @@ export function adjustment(p, id, { form, field, update }) {
   form(
     "Adjust stock",
     pair(productTitle(p), p.qty + " " + tr("in stock"), true) +
-      '<label>Reason<select name="reason">' +
+      `<label>${tr("Reason")}<select name="reason">` +
       [
         "Damaged",
         "Lost",
@@ -182,7 +187,7 @@ export function adjustment(p, id, { form, field, update }) {
         "Count increase",
         "Count decrease",
       ]
-        .map((r) => "<option>" + r + "</option>")
+        .map((r) => '<option value="' + r + '">' + tr(r) + "</option>")
         .join("") +
       "</select></label>" +
       field("Quantity", "qty", qtyAttrs) +

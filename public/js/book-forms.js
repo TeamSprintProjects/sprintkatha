@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 import { btn, esc, go, pair, row, empty, heading } from "./ui.js";
 import { accounts, dayKey, toPaisa } from "./ledger.js";
 import {
@@ -18,17 +19,19 @@ import { qr } from "./access.js";
 
 export const pick = (label, name, list, current) =>
   "<label>" +
-  esc(label) +
+  esc(tr(label)) +
   '<select name="' +
   name +
   '">' +
   list
     .map(
       (v) =>
-        "<option " +
+        '<option value="' +
+        esc(v) +
+        '" ' +
         (current === v ? "selected" : "") +
         ">" +
-        esc(v) +
+        esc(tr(v)) +
         "</option>",
     )
     .join("") +
@@ -40,7 +43,10 @@ export function freeChoice(field, label, name, values, value = "") {
     name +
     '">' +
     [...new Set(values)]
-      .map((v) => '<option value="' + esc(v) + '"></option>')
+      .map(
+        (v) =>
+          '<option value="' + esc(v) + '" label="' + esc(tr(v)) + '"></option>',
+      )
       .join("") +
     "</datalist>"
   );
@@ -60,11 +66,11 @@ export function walletField(
     initial,
   );
 }
-export const overrideBox =
-  '<label><input type="checkbox" name="override">Owner override if above credit limit</label>';
+export const overrideBox = () =>
+  `<label><input type="checkbox" name="override">${tr("Owner override if above credit limit")}</label>`;
 export function billPayments(db, field) {
   return (
-    "<details><summary>Bank or wallet payment</summary>" +
+    `<details><summary>${tr("Bank or wallet payment")}</summary>` +
     field("Digital portion of total paid", "digital", priceAttrs, "0") +
     walletField(db, field, "JazzCash") +
     "</details>"
@@ -76,14 +82,14 @@ export function plans(db, money) {
   );
   return (
     heading(db, "installments", btn("new-plan", "New plan", "primary")) +
-    '<section class="card plan-steps"><h2>Payment schedule</h2><p>Paid at sale is the down payment. Customer payments settle the oldest outstanding credit first.</p>' +
+    `<section class="card plan-steps"><h2>${tr("Payment schedule")}</h2><p>${tr("Paid at sale is the down payment. Customer payments settle the oldest outstanding credit first.")}</p>` +
     (rows
       .map(({ t, schedule, rest, account }) => {
         const next = schedule.find((s) => s.status !== "Paid");
         return row(
           "schedule:" + t.bill,
-          account.name + " · Bill #" + t.bill,
-          next ? next.status + " · " + next.due : "Paid",
+          account.name + " " + tr("· Bill #") + t.bill,
+          next ? tr(next.status) + " · " + next.due : tr("Paid"),
           money(rest),
         );
       })
@@ -109,14 +115,14 @@ export function bookScreens({
       (b) => b.t.bill === bill,
     );
     show(
-      t.name + " · Bill #" + bill,
+      t.name + " " + tr("· Bill #") + bill,
       pair("Total", money(invoiceTotal(t))) +
         pair("Down payment", money(t.cash + (t.funds || 0))) +
         pair("Outstanding", money(rest)) +
         schedule
           .map((s) =>
             pair(
-              s.due + " · " + s.status,
+              s.due + " · " + tr(s.status),
               money(s.received) + " / " + money(s.value),
             ),
           )
@@ -131,12 +137,12 @@ export function bookScreens({
     );
     if (!choices.length)
       return show(
-        "New plan",
+        tr("New plan"),
         empty("No unplanned credit bills.") + go("bill", "New bill"),
       );
     form(
       "New installment plan",
-      '<label>Customer and bill<select name="bill">' +
+      `<label>${tr("Customer and bill")}<select name="bill">` +
         choices
           .map(
             ({ t, rest }) =>
@@ -167,7 +173,7 @@ export function bookScreens({
   function wallet() {
     const m = walletBalance(db);
     show(
-      "Cash, banks & wallets",
+      tr("Cash, banks & wallets"),
       [...m].map(([k, v]) => pair(k, money(v))).join("") +
         pair(
           "Combined funds",
@@ -188,7 +194,7 @@ export function bookScreens({
         go("transfer", "Transfer funds") +
         go("in", "Record deposit") +
         go("out", "Record withdrawal") +
-        "<h3>Account history</h3>" +
+        `<h3>${tr("Account history")}</h3>` +
         pick("Filter by account", "account", ["All", ...m.keys()]) +
         '<div id="walletHistory"></div>',
     );
@@ -233,16 +239,16 @@ export function bookScreens({
   function order(party) {
     if (hidden)
       return show(
-        "Purchase order",
+        tr("Purchase order"),
         empty("Show balances before creating an order."),
       );
     if (!db.stock.length)
       return show(
-        "Purchase order",
+        tr("Purchase order"),
         empty("Add inventory first.") + go("stock", "Add stock"),
       );
     form(
-      "Order from " + db.parties[party].name,
+      tr("Order from") + " " + db.parties[party].name,
       db.stock
         .map(
           (p, i) =>
@@ -295,14 +301,14 @@ export function bookScreens({
       go("print", "Print / Save PDF");
     if (o.received || hidden)
       return show(
-        "Purchase order #" + (id + 1),
+        tr("Purchase order #") + (id + 1),
         content +
           (o.received
             ? go("entry:" + (db.entries.length - o.received), "View receipt")
             : ""),
       );
     form(
-      "Purchase order #" + (id + 1),
+      tr("Purchase order #") + (id + 1),
       content +
         field("Paid in cash", "paid", priceAttrs, "0") +
         field("Due date", "due", 'type="date"'),
@@ -335,18 +341,21 @@ export function bookScreens({
       go("print", "Print / Save PDF");
     if (q.converted)
       return show(
-        "Quote #" + (id + 1),
+        tr("Quote #") + (id + 1),
         info + pair("Converted to bill", "#" + q.converted),
       );
     if (hidden)
-      return show("Quote", info + empty("Show balances before converting."));
+      return show(
+        tr("Quote"),
+        info + empty("Show balances before converting."),
+      );
     form(
-      "Quote #" + (id + 1),
+      tr("Quote #") + (id + 1),
       info +
         field("Paid now", "paid", priceAttrs + " required", q.total / 100) +
         billPayments(db, field) +
         field("Credit due", "due", 'type="date"') +
-        overrideBox,
+        overrideBox(),
       "Convert to bill",
       (d) =>
         update(
@@ -361,7 +370,7 @@ export function bookScreens({
   function returnForm(bill) {
     const list = returnable(db, bill);
     if (!list.some((r) => r.remaining))
-      return show("Return", empty("Already returned in full."));
+      return show(tr("Return"), empty("Already returned in full."));
     const limit =
       creditBills(db, stats.all, today).find((b) => b.t.bill === bill)?.rest ||
       0;
@@ -370,11 +379,11 @@ export function bookScreens({
         (_, i) => document.querySelector('#modal [name="r' + i + '"]').value,
       );
     form(
-      "Return · Bill #" + bill,
+      tr("Return · Bill #") + bill,
       list
         .map(({ line, remaining }, i) =>
           field(
-            productTitle(line) + " · up to " + remaining,
+            productTitle(line) + " " + tr("· up to") + " " + remaining,
             "r" + i,
             'type="number" step="0.001" min="0" max="' + remaining + '"',
             "0",
@@ -400,7 +409,7 @@ export function bookScreens({
           pair("Credit note", money(Math.min(limit, total))) +
           pair("Cash refund", money(Math.max(0, total - limit)));
       } catch (e) {
-        target.textContent = e.message;
+        target.textContent = tr(e.message);
       }
     };
   }
@@ -430,7 +439,10 @@ export function bookScreens({
           pair("Paid days", String(v.days)) +
             pair("Hours", String(v.hours)) +
             pair("Base pay", money(v.base)) +
-            pair("Overtime · " + v.overtime + " hours", money(v.extra)) +
+            pair(
+              tr("Overtime ·") + " " + v.overtime + " " + tr("hours"),
+              money(v.extra),
+            ) +
             pair("Commission", money(v.commission)) +
             pair("Bonus", money(v.bonus)) +
             pair("Deduction", money(v.deduction)) +
@@ -452,33 +464,33 @@ export function bookScreens({
     const a = analysis(db, stats.all, today);
     const top = [...a.products].sort((x, y) => y[1] - x[1]).slice(0, 10);
     show(
-      "Sales & aging",
+      tr("Sales & aging"),
       pair("Net sales before tax", money(a.revenue)) +
         pair("Sales tax", money(a.tax)) +
         pair("Known cost of goods", money(a.cost)) +
         (a.missing
           ? pair("Sales lines missing cost", String(a.missing))
           : pair("Gross profit", money(a.revenue - a.cost))) +
-        "<h3>Top products by revenue</h3>" +
+        `<h3>${tr("Top products by revenue")}</h3>` +
         top
           .map(([key, value]) =>
             pair(productTitle(db.stock[key]), money(value)),
           )
           .join("") +
-        "<h3>Other outflows</h3>" +
+        `<h3>${tr("Other outflows")}</h3>` +
         [...a.expenses]
           .map(([key, value]) => pair(key, money(value)))
           .join("") +
-        "<h3>Aging by account due date</h3><p>Receivable / payable. Accounts without due dates are excluded.</p>" +
+        `<h3>${tr("Aging by account due date")}</h3><p>${tr("Receivable / payable. Accounts without due dates are excluded.")}</p>` +
         ["0–7", "8–30", "31–60", "61–90", "91+"]
           .map((label, i) =>
             pair(
-              label + " days",
+              label + " " + tr("days"),
               money(a.age[i]) + " / " + money(a.suppliers[i]),
             ),
           )
           .join("") +
-        "<h3>Largest outstanding balances</h3>" +
+        `<h3>${tr("Largest outstanding balances")}</h3>` +
         stats.customers
           .filter((p) => p.balance)
           .sort((a, b) => b.balance - a.balance)
@@ -491,9 +503,12 @@ export function bookScreens({
   async function labels() {
     const items = db.stock.filter((p) => p.barcode || p.sku);
     if (!items.length)
-      return show("Product QR labels", empty("Add barcodes or SKUs first."));
+      return show(
+        tr("Product QR labels"),
+        empty("Add barcodes or SKUs first."),
+      );
     show(
-      "Product QR labels",
+      tr("Product QR labels"),
       items
         .map(
           (p) =>

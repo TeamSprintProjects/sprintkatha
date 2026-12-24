@@ -26,3 +26,17 @@ export function tr(label) {
   if (language === "en" || !Object.hasOwn(labels, label)) return label;
   return labels[label][language === "ur" ? 0 : 1];
 }
+
+// Localize system-generated references without editing the stored entry.
+export function entryLabel(entry) {
+  const { note, bill, returnOf, reverses } = entry;
+  for (const [prefix, id] of [
+    ["Bill #", bill],
+    ["Return #", returnOf],
+    ["Reversal #", reverses],
+  ]) {
+    if (id && note === prefix + id)
+      return tr(prefix) + (language === "en" ? "" : " ") + id;
+  }
+  return tr(note);
+}

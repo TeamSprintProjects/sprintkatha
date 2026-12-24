@@ -185,18 +185,24 @@ function aboutTeam(backTo) {
   return `<div class="welcome-shell">
   <div class="welcome-bar">${brand}<div class="top-actions">${themeButton()}${back("Back", backTo)}</div></div>
   <main class="team-page">
-   <h1>${tr("About us")} · <span>Team Sprint</span></h1>
+   <h1>${tr("About us")} · <span>${tr("Team Sprint")}</span></h1>
    <p>${tr("Muhammad Idrees and Ashraf Ali work together as Team Sprint. They built Sprint Katha to help small businesses track sales, stock and udhaar.")}</p>
    <div class="team-grid">${profiles
      .map(
        (
          p,
-       ) => `<article><img src="assets/${p.image}" width="108" height="108" alt="${p.name}">
-    <h2>${p.name}</h2><strong>${tr(p.role)}</strong><p>${tr(p.bio)}</p>
+       ) => `<article><img src="assets/${p.image}" width="108" height="108" alt="${tr(p.name)}">
+    <h2>${tr(p.name)}</h2><strong>${tr(p.role)}</strong><p>${tr(p.bio)}</p>
     <a href="https://${p.site}/" target="_blank" rel="noopener noreferrer">${p.site}${icon("arrow-up-right", 17)}</a>
     </article>`,
      )
      .join("")}</div>
+   <section class="card supervisor">
+     <img class="supervisor-avatar" width="108" height="108" src="assets/hussain-ur-rahman.webp" alt="${tr("Hussain Ur Rahman")}">
+     <div><strong>${tr("Under the supervision of")}</strong>
+     <h2>${tr("Hussain Ur Rahman")}</h2>
+     <p>${tr("Hussain Ur Rahman guided Team Sprint through the development of Sprint Katha.")}</p></div>
+   </section>
    <div class="info-links"><a href="#guide">${tr("How it works")}</a><div>${policyLinks()}</div></div>
   </main></div>`;
 }

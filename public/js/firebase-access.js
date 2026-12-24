@@ -2,8 +2,8 @@ import { tr } from "./language.js";
 import { request } from "./session.js";
 
 export const firebaseForm = (link = false) => `
-<h1>${link ? "Link Firebase" : tr("Email sign-in")}</h1>
-<p class="subtitle" id="firebase-message" role="status">${link ? "Use Google or a verified email to add Firebase to this account." : tr("Use your verified email and password.")}</p>
+<h1>${link ? tr("Link Firebase") : tr("Email sign-in")}</h1>
+<p class="subtitle" id="firebase-message" role="status">${link ? tr("Use Google or a verified email to add Firebase to this account.") : tr("Use your verified email and password.")}</p>
 <form class="firebase-form">
 <label class="phone-label" for="fb-email">${tr("Email")}</label>
 <div class="phone-field"><input type="email" name="email" id="fb-email" required maxlength="254" autocomplete="username"></div>
@@ -14,7 +14,7 @@ export const firebaseForm = (link = false) => `
 <button class="choice phone" disabled>${tr("Sign in")}</button>
 </form>
 <div class="auth-links"><button class="link" data-mode="create">${tr("Create account")}</button><button class="link" data-mode="reset">${tr("Forgot password?")}</button></div>
-${link ? '<button class="choice google" id="firebase-google" disabled>Link Google</button>' : ""}`;
+${link ? `<button class="choice google" id="firebase-google" disabled>${tr("Link Google")}</button>` : ""}`;
 
 const messages = {
   "auth/invalid-credential": "Check your email and password.",
@@ -34,10 +34,12 @@ const messages = {
 };
 
 export const authMessage = (e) =>
-  messages[e.code] ||
-  (e.code?.startsWith("auth/")
-    ? "Could not sign in. Please try again."
-    : e.message);
+  tr(
+    messages[e.code] ||
+      (e.code?.startsWith("auth/")
+        ? "Could not sign in. Please try again."
+        : e.message),
+  );
 
 export async function client(config) {
   const sdk = await import("../vendor/firebase.js");
@@ -65,7 +67,7 @@ export function mountFirebase(sdk, screen, proceed) {
       : create
         ? tr("Create account")
         : link
-          ? "Link Firebase"
+          ? tr("Link Firebase")
           : tr("Email sign-in");
     form.password.value = "";
     form.password.disabled = reset;
@@ -77,7 +79,7 @@ export function mountFirebase(sdk, screen, proceed) {
       : create
         ? tr("Create account")
         : link
-          ? "Link email"
+          ? tr("Link email")
           : tr("Sign in");
     switches[0].textContent =
       create || reset ? tr("Back to sign in") : tr("Create account");
@@ -92,7 +94,7 @@ export function mountFirebase(sdk, screen, proceed) {
             "Verify ownership of your email with a one-time link. You’ll choose a new password after opening it.",
           )
         : link
-          ? "Sign in to the Firebase account you want to link."
+          ? tr("Sign in to the Firebase account you want to link.")
           : tr("Use your verified email and password.");
   }
   const buttons = [...switches, google, submit].filter(Boolean);
@@ -111,21 +113,31 @@ export function mountFirebase(sdk, screen, proceed) {
         form.hidden = true;
         switches[0].parentElement.hidden = true;
         if (google) google.hidden = true;
-        heading.textContent = reset ? "Check your inbox" : "Verify your email";
+        heading.textContent = reset
+          ? tr("Check your inbox")
+          : tr("Verify your email");
         message.textContent = reset
-          ? "If this address has an account, open the one-time link we sent to " +
+          ? tr(
+              "If this address has an account, open the one-time link we sent to",
+            ) +
+            " " +
             form.email.value.trim() +
-            " and set a new password. Then return here to sign in."
-          : "Open the verification link sent to " +
+            " " +
+            tr("and set a new password. Then return here to sign in.")
+          : tr("Open the verification link sent to") +
+            " " +
             form.email.value.trim() +
-            ". After confirmation, come back here and sign in.";
+            tr(". After confirmation, come back here and sign in.");
         const panel = document.createElement("div");
         panel.className = "methods";
-        panel.innerHTML =
-          '<button class="choice phone">Back to sign in</button><p class="subtitle"></p>';
+        panel.innerHTML = `<button class="choice phone">${tr("Back to sign in")}</button><p class="subtitle"></p>`;
         panel.querySelector("p").textContent = reset
-          ? "Check spam if the message is missing. After signing in, use Settings → Sign-in & devices to sign out other devices."
-          : "Check your spam folder. To request another link, sign in again with the same email and password.";
+          ? tr(
+              "Check spam if the message is missing. After signing in, use Settings → Sign-in & devices to sign out other devices.",
+            )
+          : tr(
+              "Check your spam folder. To request another link, sign in again with the same email and password.",
+            );
         panel.querySelector("button").onclick = () => {
           panel.remove();
           form.hidden = false;

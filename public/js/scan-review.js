@@ -1,3 +1,4 @@
+import { tr } from "./language.js";
 import { productTitle } from "./units.js";
 import { itemsMatchTotal } from "./extract.js";
 import { esc } from "./ui.js";
@@ -76,34 +77,34 @@ export function reviewScan({
     ["Quantity", data.qty],
     [
       data.kind === "stock" ? "Price" : "Total",
-      hidden && data.amount ? "Hidden" : data.amount,
+      hidden && data.amount ? tr("Hidden") : data.amount,
     ],
   ];
   const idOption = data.cnic && target !== "setup";
   pane.innerHTML = `
-    <h3 tabindex="-1">${labels[data.kind]} detected</h3>
+    <h3 tabindex="-1">${tr(labels[data.kind] + " detected")}</h3>
     <div class="read-frame"></div>
     <dl>${fields
       .filter(([, value]) => value)
       .map(
         ([label, value]) =>
-          "<dt>" + label + '</dt><dd dir="auto">' + esc(value) + "</dd>",
+          "<dt>" + tr(label) + '</dt><dd dir="auto">' + esc(value) + "</dd>",
       )
       .join("")}</dl>
-    ${idOption ? '<label class="id-permission"><input type="checkbox" ' + (includeID ? "checked" : "") + ">Include CNIC with permission<span></span></label>" : ""}
-    ${data.items?.length ? `<details class="read-items"><summary>${data.items.length} bill item${data.items.length === 1 ? "" : "s"}</summary>${data.items.map((i) => "<p>" + esc(productTitle(i)) + " × " + esc(i.qty) + (i.amount && !hidden ? " · " + esc(i.amount) + " each" : "") + "</p>").join("")}</details>` : ""}
-    ${output?.text && !hidden ? `<details><summary>Detected text</summary><pre dir="auto">${esc(output.text.slice(0, 30000))}</pre></details>` : ""}
-    ${!hidden && itemsMatchTotal(data) === false ? '<p class="notice">Items and total differ. Check for missed lines, tax or discounts.</p>' : ""}
-    <p class="quiet">${output?.disagreement ? "Two readings differed. Verify the fields against the image. " : output?.confidence < 65 ? "Check unclear text carefully. " : ""}Confirm where to fill these details. You can edit before saving.</p>
+    ${idOption ? '<label class="id-permission"><input type="checkbox" ' + (includeID ? "checked" : "") + `>${tr("Include CNIC with permission")}<span></span></label>` : ""}
+    ${data.items?.length ? `<details class="read-items"><summary>${data.items.length} ${tr(data.items.length === 1 ? "bill item" : "bill items")}</summary>${data.items.map((i) => "<p>" + esc(productTitle(i)) + " × " + esc(i.qty) + (i.amount && !hidden ? " · " + esc(i.amount) + " " + tr("each") : "") + "</p>").join("")}</details>` : ""}
+    ${output?.text && !hidden ? `<details><summary>${tr("Detected text")}</summary><pre dir="auto">${esc(output.text.slice(0, 30000))}</pre></details>` : ""}
+    ${!hidden && itemsMatchTotal(data) === false ? `<p class="notice">${tr("Items and total differ. Check for missed lines, tax or discounts.")}</p>` : ""}
+    <p class="quiet">${output?.disagreement ? tr("Two readings differed. Verify the fields against the image.") + " " : output?.confidence < 65 ? tr("Check unclear text carefully.") + " " : ""}${tr("Confirm where to fill these details. You can edit before saving.")}</p>
     <div class="read-actions">
-      ${choices.map((route) => '<button type="button" class="' + (choices.length === 1 ? "primary" : "secondary") + '" data-destination="' + route + '">' + (choices.length === 1 ? "Confirm · " : "") + destinations[route] + "</button>").join("")}
+      ${choices.map((route) => '<button type="button" class="' + (choices.length === 1 ? "primary" : "secondary") + '" data-destination="' + route + '">' + (choices.length === 1 ? tr("Confirm ·") + " " : "") + tr(destinations[route]) + "</button>").join("")}
     </div>
-    <button type="button" id="retake" class="link">Scan again</button>`;
+    <button type="button" id="retake" class="link">${tr("Scan again")}</button>`;
   if (image && !hidden) {
     highlight(image, output?.lines || []);
     image.setAttribute(
       "aria-label",
-      "Scanned frame with detected text highlighted",
+      tr("Scanned frame with detected text highlighted"),
     );
     pane.querySelector(".read-frame").append(image);
   }
@@ -112,7 +113,7 @@ export function reviewScan({
     const draw = () => {
       pane.querySelector(".id-permission span").textContent = consent.checked
         ? data.cnic
-        : "Excluded";
+        : tr("Excluded");
       for (const b of pane.querySelectorAll("[data-destination]"))
         b.disabled =
           !consent.checked &&

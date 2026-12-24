@@ -376,3 +376,19 @@ html[dir="rtl"] :is(.brand, .welcome-brand, .issuer) {
     font-size: 15px;
   }
 }
+
+/* Balance the five default shortcuts once the first-visit editor is gone. */
+.links:has(> :nth-child(5):last-child) {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+@media (max-width: 1100px) {
+  .links:has(> :nth-child(5):last-child) {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+  .links:has(> :nth-child(5):last-child) > .shortcut {
+    grid-column: span 2;
+  }
+  .links:has(> :nth-child(5):last-child) > .shortcut:nth-last-child(-n + 2) {
+    grid-column: span 3;
+  }
+}

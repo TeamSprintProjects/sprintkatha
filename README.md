@@ -16,7 +16,7 @@ Open http://localhost:3000/. The Node server initializes `.data/counter.sqlite` 
 
 ## First use
 
-The site opens directly on Home. Choose **Settings → Sign in** for account access. The default Home shows Quick links. Use **Edit links** on Home or **Settings → Customize home** to choose shortcuts and optional sections, then save. **Settings → Language** switches between English, Urdu and Pakistani Pashto. Home and language preferences apply to this browser independently of business records.
+The site opens directly on Home. Choose **Settings → Sign in** for account access. The default Home shows Quick links. Use **Edit links** on your first Home visit or **Settings → Customize home** at any time to choose shortcuts and optional sections, then save. **Settings → Language** switches between English, Urdu and Pakistani Pashto. Home and language preferences apply to this browser independently of business records.
 
 1. With Firebase enabled, use **Continue with Google** or **Email & password → Create account**. Open the verification link in your inbox, then return and sign in. Signing in before verification requests another link. To recover a password, use **Forgot password?**, open the one-time link and set a new password in Firebase.
 2. Installations without Firebase can use a local password and a private recovery code. Keep this code in a password manager. Before enabling Firebase on an older installation, plan a migration for any original password accounts. Configuring Firebase disables the original password endpoints.

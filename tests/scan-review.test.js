@@ -79,3 +79,30 @@ test("a dropped line triggers a second read and the matching bill wins", () => {
   assert.equal(lines.items[0].name, "Primer");
   assert.deepEqual(scanDestinations(lines, "auto", "auto"), ["stock"]);
 });
+
+test("Urdu and Pakistani Pashto cover scanner guidance, review, consent and stock suggestions", async () => {
+  const { changeLanguage, tr } = await import("../public/js/language.js");
+  try {
+    for (const locale of ["ur", "ps"]) {
+      changeLanguage(locale);
+      for (const key of [
+        "Allow camera access, or choose a photo.",
+        "Reading text on this device…",
+        "Unclear scan. Rotate the photo, correct the text or try again.",
+        "Check or correct scanned text",
+        "Include CNIC with permission",
+        "Confirm where to fill these details. You can edit before saving.",
+        "CNIC detected",
+        "Contact detected",
+        "Bill detected",
+        "Product detected",
+        "Scan again",
+        ...businessTypes,
+        ...Object.values(catalog).flat(),
+      ])
+        assert.match(tr(key), /\p{Script=Arabic}/u, key);
+    }
+  } finally {
+    changeLanguage("en");
+  }
+});

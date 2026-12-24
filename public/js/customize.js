@@ -96,7 +96,13 @@ export function displaySettings() {
   );
 }
 
+// Remember the first Home visit, independently of edits, navigation and language.
+let firstVisit;
 export function renderHome(container) {
+  if (firstVisit === undefined) {
+    firstVisit = !preference("visitedHome") && preference("home") == null;
+    preference("visitedHome", "1");
+  }
   container.querySelector(".date").hidden = !visible("date");
   const grid = container.querySelector(".links");
   const signature = language + ":" + home.links.join(",");
@@ -119,12 +125,14 @@ export function renderHome(container) {
         ),
       )
       .join("") +
-    btn(
-      "customize",
-      icon("plus", 22) + "<span>" + tr("Edit links") + "</span>",
-      "shortcut edit-links",
-      "Customize home",
-    );
+    (firstVisit
+      ? btn(
+          "customize",
+          icon("plus", 22) + "<span>" + tr("Edit links") + "</span>",
+          "shortcut edit-links",
+          "Customize home",
+        )
+      : "");
 }
 
 export function customize(show, done) {

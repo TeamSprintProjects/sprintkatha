@@ -1,3 +1,4 @@
+import { tr, language } from "./language.js";
 import { dayKey } from "./ledger.js";
 import { btn, esc, row, pair, empty } from "./ui.js";
 import { activeEntries, installmentSchedule } from "./books.js";
@@ -50,14 +51,14 @@ export function voiceEntry({
       document.featurePolicy.allowsFeature("microphone"));
   form(
     "Voice or text entry",
-    '<label>Language<select name="lang"><option value="en-PK">English</option><option value="ur-PK">اردو</option><option value="ps-PK">پښتو</option></select></label>' +
+    `<label>${tr("Language")}<select name="lang"><option value="en-PK">${tr("English")}</option><option value="ur-PK">اردو</option><option value="ps-PK">پښتو</option></select></label>` +
       (Speech && permitted
         ? btn("dictate", "Start microphone", "secondary")
-        : "<p>Microphone recognition unavailable here. Type the details below.</p>") +
+        : `<p>${tr("Microphone recognition unavailable here. Type the details below.")}</p>`) +
       field(
         "Entry",
         "words",
-        'required maxlength="150" placeholder="Received 5000 from Ahmed"',
+        `required maxlength="150" placeholder="${tr("Received 5000 from Ahmed")}"`,
       ),
     "Review draft",
     (d) => {
@@ -79,6 +80,7 @@ export function voiceEntry({
     },
     "Try “Ali ko 1500 diye” or “Received 5000 from Ahmed”. Your browser may process speech online. Review all fields before saving.",
   );
+  document.querySelector("#modal [name=lang]").value = language + "-PK";
   const button = document.querySelector('#modal [data-action="dictate"]');
   if (!button) return;
   const modal = document.querySelector("#modal");
@@ -100,12 +102,12 @@ export function voiceEntry({
     recognizer.onend = () => {
       modal.removeEventListener("close", stop);
       button.disabled = false;
-      button.textContent = "Start microphone";
+      button.textContent = tr("Start microphone");
     };
     try {
       recognizer.start();
       button.disabled = true;
-      button.textContent = "Listening…";
+      button.textContent = tr("Listening…");
     } catch {
       error("Use the text field to enter the details.");
     }
@@ -137,13 +139,13 @@ export function recurring({ db, show, money, form, field, update }, number) {
   const list = upcoming(db);
   if (number == null)
     return show(
-      "Recurring payments",
+      tr("Recurring payments"),
       list
         .map(({ number, t, due, status }) =>
           row(
             "repeat:" + number,
             t.name,
-            due + " · " + status,
+            due + " · " + tr(status),
             money(Math.abs(t.cash || t.funds)),
           ),
         )

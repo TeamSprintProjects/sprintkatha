@@ -9,21 +9,27 @@ export function suggestItems(host, type, stock, input) {
   function draw() {
     options.replaceChildren();
     for (const name of catalog[select.value]) {
-      if (stock.some((p) => p.name.toLowerCase() === name.toLowerCase()))
+      const label = tr(name);
+      if (
+        stock.some((p) =>
+          [name, label].some((v) => p.name.toLowerCase() === v.toLowerCase()),
+        )
+      )
         continue;
       const button = document.createElement("button");
       button.type = "button";
-      button.textContent = name;
+      button.textContent = label;
       button.onclick = () => {
-        input.value = name;
+        input.value = label;
         input.dispatchEvent(new Event("input", { bubbles: true }));
         input.scrollIntoView({ block: "nearest" });
       };
       options.append(button);
     }
     if (!options.childElementCount)
-      options.textContent =
-        "All suggestions are already in Inventory. Type a different product name.";
+      options.textContent = tr(
+        "All suggestions are already in Inventory. Type a different product name.",
+      );
   }
   select.onchange = draw;
   draw();
