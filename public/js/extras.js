@@ -151,52 +151,6 @@ export function findTool(show) {
   draw();
 }
 
-export function installmentPage(db) {
-  return (
-    heading(db, "installments", previewLabel()) +
-    `
-    <section class="card plan-intro">
-      <div class="tool-art violet">${artwork("installments")}</div>
-      <div><h2>${tr("Plan a sale in installments")}</h2>
-      <p>${tr("Preview how to split a customer’s bill into scheduled payments. No payments or plans will be saved.")}</p>
-      ${btn("new-plan", icon("calendar-plus", 18) + tr("Preview new plan"), "primary")}</div>
-    </section>
-    <section class="card plan-steps"><h2>${tr("Payment schedule")}</h2>
-    <ol>${[
-      ["users", "Customer", "Choose a customer and a bill."],
-      ["hand-coins", "Down payment", "Enter the amount paid upfront."],
-      [
-        "calendar-clock",
-        "Installments",
-        "Choose the frequency and first due date.",
-      ],
-    ]
-      .map(
-        ([symbol, label, hint]) =>
-          `<li>${tile(symbol, "violet")}<div><h3>${tr(label)}</h3><p>${tr(hint)}</p></div></li>`,
-      )
-      .join("")}</ol></section>`
-  );
-}
-
-export function planPreview() {
-  return (
-    `<p>${tr("Design preview only. Nothing will be saved.")}</p>
-    <div class="plan-fields">${[
-      ["Customer", "Select a customer", "users"],
-      ["Bill", "Choose a bill", "receipt-text"],
-      ["Down payment", "Enter an amount", "banknote"],
-      ["Frequency", "Choose a schedule", "calendar-range"],
-      ["First due date", "Select a date", "calendar-clock"],
-    ]
-      .map(
-        ([label, placeholder, symbol]) =>
-          `<div>${tr(label)}<span>${icon(symbol, 17)}${tr(placeholder)}</span></div>`,
-      )
-      .join("")}</div>` + btn("close", "Done", "primary")
-  );
-}
-
 export function moreMenu() {
   const links = (items) =>
     `<div class="more-grid">${items.map(([id, label, symbol]) => btn(id, icon(symbol, 19) + `<span>${tr(label)}</span>`)).join("")}</div>`;

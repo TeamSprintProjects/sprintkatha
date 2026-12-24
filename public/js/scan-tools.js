@@ -1,4 +1,13 @@
 import { tr } from "./language.js";
+import { key, productTitle, extended, conflicts } from "./units.js";
+import { toPaisa } from "./ledger.js";
+import { businessTypes } from "./catalog.js";
+import {
+  measurements,
+  qtyAttrs,
+  suggestions,
+  priceAttrs,
+} from "./stock-fields.js";
 import { esc, btn, icon, pair, go } from "./ui.js";
 import { camera } from "./camera.js";
 import { contactsFromText, stockIndex } from "./extract.js";
@@ -209,58 +218,180 @@ export function tools({
       error(e.message);
     }
   }
+  function documentDate(raw) {
+    const m = String(raw || "").match(
+      /^(\d{1,4})[./-](\d{1,2})[./-](\d{1,4})$/,
+    );
+    if (!m) return "";
+    const [year, day] = m[1].length === 4 ? [m[1], m[3]] : [m[3], m[1]];
+    return year + "-" + m[2].padStart(2, "0") + "-" + day.padStart(2, "0");
+  }
   function lines(data) {
     if (hidden) return error("Show balances before reviewing stock prices.");
+    const suppliers = db.parties
+      .map((p, i) =>
+        p.supplier
+          ? '<option value="' +
+            i +
+            '" ' +
+            (key(p.name) === key(data.name) ? "selected" : "") +
+            ">" +
+            esc(p.name) +
+            "</option>"
+          : "",
+      )
+      .join("");
+    const purchase = suppliers
+      ? '<details><summary>Record supplier purchase</summary><label><input type="checkbox" name="purchase">Also post this purchase to the supplier and cash books</label><label>Supplier<select name="supplier"><option value="">Choose supplier</option>' +
+        suppliers +
+        "</select></label>" +
+        field("Paid in cash", "paid", priceAttrs, "0") +
+        field("Due date", "due", 'type="date"') +
+        field(
+          "Invoice reference",
+          "reference",
+          'maxlength="32"',
+          data.reference,
+        ) +
+        "</details>"
+      : "";
     form(
       "Review stock",
-      data.items
-        .map((item, i) => {
-          const known = db.stock.find(
-            (p) => p.name.toLowerCase() === item.name.toLowerCase(),
-          );
-          return (
-            '<fieldset class="stock-line"><legend>Item ' +
-            (i + 1) +
-            "</legend>" +
-            field("Product", "n" + i, 'required maxlength="48"', item.name) +
-            '<div class="inline">' +
-            field(
-              "Quantity",
-              "q" + i,
-              'type="number" min="1" max="99999" required',
-              item.qty,
-            ) +
-            field(
-              "Selling price (" + label + ")",
-              "a" + i,
-              'inputmode="decimal" required',
-              known ? known.price / 100 : item.amount,
-            ) +
-            "</div>" +
-            '<button class="link bad" type="button" data-remove>Remove item</button></fieldset>'
-          );
-        })
-        .join(""),
+      choice(
+        "category",
+        "Default category for new items",
+        Object.fromEntries(businessTypes.map((c) => [c, c])),
+        db.profile?.type,
+      ) +
+        '<div id="presetLists">' +
+        suggestions(db.profile?.type, db.stock) +
+        "</div>" +
+        data.items
+          .map((item, i) => {
+            const known = db.stock[stockIndex(db.stock, item)];
+            const p = { ...known, ...item };
+            return (
+              '<fieldset class="stock-line"><legend>Item ' +
+              (i + 1) +
+              "</legend>" +
+              (known ? pair("Restock", esc(productTitle(known))) : "") +
+              field(
+                "Product",
+                "n" + i,
+                'required maxlength="48"',
+                item.name || known?.name,
+              ) +
+              measurements(field, i, p) +
+              '<div class="inline">' +
+              field("Quantity", "q" + i, qtyAttrs, item.qty) +
+              field(
+                "Selling price (" + label + ")",
+                "a" + i,
+                'inputmode="decimal" required',
+                known ? known.price / 100 : item.amount,
+              ) +
+              "</div>" +
+              field(
+                "Unit cost (" + label + ")",
+                "cost" + i,
+                priceAttrs,
+                item.amount,
+              ) +
+              field("Batch", "batch" + i, 'maxlength="32"', p.batch) +
+              field(
+                "Barcode",
+                "barcode" + i,
+                'maxlength="48"',
+                item.barcode || known?.barcode,
+              ) +
+              '<button class="link bad" type="button" data-remove>Remove item</button></fieldset>'
+            );
+          })
+          .join("") +
+        (data.amount ? pair("Invoice total", esc(data.amount)) : "") +
+        '<div id="purchaseSum"></div>' +
+        purchase,
       "Save stock",
       (d) => {
-        const items = data.items.flatMap((_, i) =>
+        const items = data.items.flatMap((item, i) =>
           d["n" + i]
-            ? [{ name: d["n" + i], qty: d["q" + i], amount: d["a" + i] }]
+            ? [
+                {
+                  name: d["n" + i],
+                  qty: d["q" + i],
+                  amount: d["a" + i],
+                  unit: d["unit" + i],
+                  size: d["size" + i],
+                  batch: d["batch" + i],
+                  barcode: d["barcode" + i],
+                  cost: d["cost" + i] || undefined,
+                  category:
+                    db.stock[stockIndex(db.stock, item)]?.category ||
+                    item.category ||
+                    d.category,
+                },
+              ]
             : [],
         );
-        return update("stock-list", { items }, "Stock saved", "inventory");
+        if (d.purchase && d.supplier === "") throw Error("Choose a supplier.");
+        return update(
+          "stock-list",
+          {
+            items,
+            ...(d.purchase
+              ? {
+                  purchase: true,
+                  supplier: +d.supplier,
+                  paid: d.paid,
+                  due: d.due,
+                  reference: d.reference,
+                }
+              : {}),
+          },
+          "Stock saved",
+          "inventory",
+        );
       },
-      "Check every price. Matching product names will be restocked. This does not post a cash entry.",
+      "Review counts, units, sizes and both prices. Only matching variants restock. Only record a purchase here if you have not already posted it.",
     );
-    document
-      .querySelectorAll("[data-remove]")
-      .forEach((b) => (b.onclick = () => b.closest("fieldset").remove()));
+    const category = $("#modal [name=category]");
+    category.onchange = () =>
+      ($("#presetLists").innerHTML = suggestions(category.value, db.stock));
+    const sum = () => {
+      try {
+        let value = 0;
+        for (const line of document.querySelectorAll("#modal .stock-line")) {
+          const cost = line.querySelector('[name^="cost"]').value;
+          value += extended(
+            line.querySelector('[name^="q"]').value,
+            toPaisa(cost),
+          );
+        }
+        $("#purchaseSum").textContent =
+          "Item costs: " +
+          (value / 100).toFixed(2) +
+          (data.amount && toPaisa(data.amount) !== value
+            ? " · Differs from invoice. Check fees, tax and discounts."
+            : "");
+      } catch {
+        $("#purchaseSum").textContent = "Check each quantity and cost.";
+      }
+    };
+    $("#modal form").oninput = sum;
+    document.querySelectorAll("[data-remove]").forEach(
+      (b) =>
+        (b.onclick = () => {
+          b.closest("fieldset").remove();
+          sum();
+        }),
+    );
+    sum();
   }
   function product(data) {
     const id = stockIndex(db.stock, data);
     if (id !== -1 && hidden)
       return error("Show balances to restock an existing product.");
-    stockForm(id === -1 ? undefined : id);
+    stockForm(id === -1 ? undefined : id, data);
     fill({
       name: data.name,
       qty: data.qty,
@@ -279,10 +410,15 @@ export function tools({
         bill: "stock",
       }[target] || target;
     camera({
+      stock: db.stock,
       mode,
       target,
       hidden,
       validate: (data) => {
+        const known =
+          data.kind === "stock" && db.stock[stockIndex(db.stock, data)];
+        if (known && conflicts(known, data))
+          return "Scanned code conflicts with the saved unit, size or batch. Check the label.";
         if (target === "bill" && stockIndex(db.stock, data) < 0)
           return "Unknown product. Scan another item or add this barcode in Inventory.";
       },
@@ -297,6 +433,8 @@ export function tools({
             amount: data.amount,
             name: data.name,
             note: data.name,
+            reference: data.reference,
+            documentDate: documentDate(data.date),
           });
         }
         contact(

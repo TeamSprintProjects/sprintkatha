@@ -5,14 +5,38 @@ import {
   visible,
 } from "./customize.js";
 import { changeLanguage, tr } from "./language.js";
-import { suggestItems } from "./catalog.js";
+import { voiceEntry, recurring, upcoming } from "./entry-tools.js";
+import {
+  bookScreens,
+  plans,
+  pick,
+  freeChoice,
+  walletField,
+  overrideBox,
+  billPayments,
+} from "./book-forms.js";
+import {
+  points,
+  categories,
+  invoiceTotal,
+  payTypes,
+  statuses,
+  splitPayment,
+} from "./books.js";
+import {
+  stockEditor,
+  adjustment,
+  stockMetrics,
+  priceAttrs,
+  expiring,
+} from "./stock-fields.js";
+import { productTitle, searchable, lowStock, moveQuantity } from "./units.js";
+import { billPrice, lineTotal } from "./pricing.js";
 import { billFilters, billRow, matchesBill, receipt } from "./bills.js";
 import {
   directory,
   toolPage,
   toolPreview,
-  installmentPage,
-  planPreview,
   moreMenu,
   findTool,
 } from "./extras.js";
@@ -401,12 +425,21 @@ function transaction(t) {
     dayKey(t.time) === dayKey(Date.now())
       ? timeOf(t.time).toLowerCase()
       : shortDate(t.time);
-  const split = t.bill && t.cash && t.delta;
-  const val = split ? t.cash + t.delta : t.cash || t.delta;
+  const split = t.bill && (t.funds || t.delta);
+  const val = t.bill
+    ? invoiceTotal(t)
+    : t.purchase
+      ? t.delta - t.cash
+      : t.returnOf
+        ? t.cash + t.delta
+        : t.cash || t.funds || t.delta;
   return row(
     "entry:" + stats.indices.get(t),
     t.name,
-    t.note + (isReversed(t) ? " · " + tr("Reversed") : ""),
+    t.note +
+      (t.wallet ? " · " + t.wallet : "") +
+      (t.category ? " · " + t.category : "") +
+      (isReversed(t) ? " · " + tr("Reversed") : ""),
     '<span class="method">' +
       esc(tr(t.method)) +
       "</span>" +
@@ -552,14 +585,30 @@ function lists() {
   if (page === "customers" || page === "suppliers") {
     rows = stats[page]
       .slice()
-      .sort((a, b) => (b.created || 0) - (a.created || 0))
+      .sort((a, b) =>
+        filter === "Highest"
+          ? b.balance - a.balance
+          : filter === "Lowest"
+            ? a.balance - b.balance
+            : filter === "Name"
+              ? a.name.localeCompare(b.name)
+              : (b.last || b.created || 0) - (a.last || a.created || 0),
+      )
       .filter(
         (p) =>
-          match(p.name + " " + (p.phone || ""), q) &&
+          match(
+            [p.name, p.phone, p.secondary, p.business, p.tag, p.city].join(" "),
+            q,
+          ) &&
           (filter === "All" ||
             (filter === "Settled" && !p.balance) ||
             (filter === "Open" && p.balance) ||
-            (filter === "Overdue" && stats.overdue.includes(p))),
+            (filter === "VIP" && p.tag?.toLowerCase() === "vip") ||
+            ["Highest", "Lowest", "Name"].includes(filter) ||
+            (filter === "Overdue" &&
+              p.due &&
+              p.due < dayKey(Date.now()) &&
+              p.balance)),
       )
       .map((p) => partyRow(p));
   } else if (page === "bills") {
@@ -577,24 +626,41 @@ function lists() {
     rows = db.entries
       .filter(
         (t) =>
-          match(t.name + " " + t.note + " " + (t.description || ""), q) &&
+          match(
+            [
+              t.name,
+              t.note,
+              t.description,
+              t.category,
+              t.wallet,
+              t.method,
+              t.reference,
+              dayKey(t.time),
+            ].join(" "),
+            q,
+          ) &&
           (filter === "All" ||
             (filter === "Cash in" && t.cash > 0) ||
             (filter === "Cash out" && t.cash < 0) ||
-            (filter === "Credit" && t.delta > 0)),
+            (filter === "Credit" && t.delta > 0) ||
+            (filter === "Digital" && t.wallet)),
       )
       .map(transaction);
   } else if (page === "inventory") {
     rows = db.stock
       .map((p, i) =>
-        match(p.name + " " + (p.barcode || ""), q) &&
-        (filter === "All" || p.qty < 5)
+        match(searchable(p), q) &&
+        (filter === "All" ||
+          (filter === "Low stock" ? lowStock(p) : expiring(p)))
           ? row(
               "product:" + i,
-              p.name,
-              p.qty + " " + tr("in stock"),
-              amount(p.price, "Per unit", p.qty < 5 ? "bad" : ""),
-              tile("package", p.qty < 5 ? "orange" : "violet"),
+              productTitle(p),
+              p.qty +
+                " " +
+                tr("in stock") +
+                (p.expiry ? " · Expiry " + p.expiry : ""),
+              amount(p.price, "Per unit", lowStock(p) ? "bad" : ""),
+              tile("package", lowStock(p) ? "orange" : "violet"),
             )
           : "",
       )
@@ -629,9 +695,17 @@ function listPage() {
       ["Open accounts", people.filter((x) => x.balance).length],
       ["Settled", people.filter((x) => !x.balance).length],
     ];
-    tabs = clients
-      ? ["All", "Open", "Overdue", "Settled"]
-      : ["All", "Open", "Settled"];
+    tabs = [
+      "All",
+      "Open",
+      "Overdue",
+      "Settled",
+      "VIP",
+      "Highest",
+      "Lowest",
+      "Name",
+    ];
+    control += go("voice:khata", "Voice or text entry");
   } else if (page === "cash") {
     label = "Transactions";
     control =
@@ -644,7 +718,11 @@ function listPage() {
       ["In today", money(stats.incoming), "good"],
       ["Out today", money(stats.outgoing), "bad"],
     ];
-    tabs = ["All", "Cash in", "Cash out", "Credit"];
+    tabs = ["All", "Cash in", "Cash out", "Credit", "Digital"];
+    control +=
+      go("wallet", "Banks & wallets") +
+      go("voice:cash", "Voice or text entry") +
+      go("recurring", "Recurring payments");
   } else if (page === "bills") {
     label = "Bill history";
     tabs = billFilters;
@@ -657,16 +735,16 @@ function listPage() {
     ];
   } else {
     label = "Products";
-    control = primary("stock", "Add stock");
+    control =
+      primary("stock", "Add stock") +
+      go("inventory-report", "Stock value & alerts") +
+      go("labels", "QR labels");
     metrics = [
       ["Products", db.stock.length],
       ["Low stock", stats.low.length, "bad"],
-      [
-        "Retail value",
-        money(db.stock.reduce((n, x) => n + x.price * x.qty, 0)),
-      ],
+      ["Retail value", money(stockMetrics(db.stock).retail)],
     ];
-    tabs = ["All", "Low stock"];
+    tabs = ["All", "Low stock", "Expiry ≤ 30 days"];
   }
   const search =
     '<label class="find">' +
@@ -700,11 +778,12 @@ function listPage() {
   );
 }
 function otherPage() {
-  if (page === "installments") return installmentPage(db);
+  if (page === "installments") return plans(db, money);
   if (page === "tools") return toolPage(db);
   if (page === "staff")
     return (
       heading(db, page, primary("staff-add", "Add staff")) +
+      go("present-all", "Mark all present") +
       card(
         "Team",
         [{ name: db.owner, role: tr("Owner") }, ...db.staff]
@@ -725,6 +804,9 @@ function otherPage() {
   if (page === "reports")
     return (
       heading(db, page, btn("report", "Cash report", "secondary")) +
+      go("analysis", "Sales, gross profit, tax & aging") +
+      go("inventory-report", "Stock report") +
+      go("wallet", "Banks & wallets") +
       counts([
         ["Net cash today", money(stats.net, true)],
         ["To receive", money(stats.receivable), "good"],
@@ -1035,7 +1117,44 @@ function partyForm(supplier, id) {
             supplier ? "Opening payable (Rs)" : "Opening receivable (Rs)",
             "0",
           )) +
-      dateField(p?.due),
+      dateField(p?.due) +
+      "<details><summary>Account details and credit terms</summary>" +
+      field(
+        "Secondary phone",
+        "secondary",
+        'type="tel" maxlength="20"',
+        p?.secondary,
+      ) +
+      field("City", "city", 'maxlength="48"', p?.city) +
+      field("Business name", "business", 'maxlength="48"', p?.business) +
+      freeChoice(
+        field,
+        "Group / tag",
+        "tag",
+        ["VIP", "Regular", "Retail", "Wholesale"],
+        p?.tag,
+      ) +
+      field(
+        "Payment terms in days",
+        "terms",
+        'type="number" min="0" max="365"',
+        p?.terms,
+      ) +
+      (supplier
+        ? ""
+        : field(
+            "Credit limit",
+            "limit",
+            priceAttrs,
+            p?.limit != null ? p.limit / 100 : "",
+          ) +
+          field(
+            "Loyalty points per 100 billed (0 = off)",
+            "earnRate",
+            'type="number" min="0" max="100"',
+            p?.earnRate || 0,
+          )) +
+      "</details>",
     p ? "Save changes" : "Add " + label,
     (d) =>
       update(
@@ -1060,10 +1179,18 @@ function party(id) {
       money(p.balance) +
       "</div>" +
       (p.phone ? pair("Phone", esc(p.phone)) : "") +
+      (p.secondary ? pair("Other phone", esc(p.secondary)) : "") +
+      (p.tag ? pair("Group", esc(p.tag)) : "") +
+      (p.business ? pair("Business", esc(p.business)) : "") +
+      (p.city ? pair("City", esc(p.city)) : "") +
+      (p.limit != null ? pair("Credit limit", money(p.limit)) : "") +
       (p.email ? pair("Email", esc(p.email)) : "") +
       (p.address ? pair("Address", esc(p.address)) : "") +
       (p.cnic ? pair("CNIC", "•••••-•••••••-" + esc(p.cnic.slice(-1))) : "") +
       (p.due ? pair("Due date", esc(p.due)) : "") +
+      (!p.supplier
+        ? pair("Loyalty points", state.hidden ? "••••" : String(points(db, id)))
+        : "") +
       pair("Opening balance", money(p.opening)) +
       '<div class="inline">' +
       btn(
@@ -1082,6 +1209,31 @@ function party(id) {
       go("party-edit:" + id, "Edit account") +
       go("statement:" + id, "View statement") +
       (p.balance && !p.supplier ? go("remind:" + id, "Payment reminder") : "") +
+      (p.supplier ? go("order:" + id, "New purchase order") : "") +
+      (p.orders || [])
+        .map((o, i) =>
+          row(
+            "order-view:" + id + ":" + i,
+            "Purchase order #" + (i + 1),
+            dayKey(o.time),
+            o.received
+              ? stats.reversed.has(o.received)
+                ? "Reversed"
+                : "Received"
+              : "Open",
+          ),
+        )
+        .join("") +
+      (p.quotes || [])
+        .map((q, i) =>
+          row(
+            "quote-view:" + id + ":" + i,
+            "Quote #" + (i + 1),
+            q.converted ? "Bill #" + q.converted : dayKey(q.time),
+            money(q.total),
+          ),
+        )
+        .join("") +
       "<h3>" +
       tr("Entries") +
       "</h3>" +
@@ -1103,9 +1255,19 @@ function partyEntry(id, settle) {
       pair(p.name, money(p.balance), true) +
       rupees() +
       field("Note (optional)", "note", 'maxlength="80"') +
-      (settle ? "" : dateField()),
+      (settle
+        ? walletField(db, field)
+        : dateField() +
+          (!p.supplier && p.limit != null
+            ? pair("Limit", money(p.limit)) + overrideBox
+            : "")),
     "Save entry",
-    (d) => update(settle ? "settle" : "credit", { ...d, id }, "Entry saved"),
+    (d) =>
+      update(
+        settle ? "settle" : "credit",
+        { ...d, override: !!d.override, id },
+        "Entry saved",
+      ),
   );
 }
 function cashForm(incoming) {
@@ -1113,7 +1275,18 @@ function cashForm(incoming) {
     incoming ? "Cash in" : "Cash out",
     scanButton(incoming ? "in" : "out", "Scan a bill") +
       rupees() +
-      textField("Description"),
+      textField("Description") +
+      freeChoice(
+        field,
+        "Category",
+        "category",
+        [...categories, ...db.entries.map((t) => t.category).filter(Boolean)],
+        "Misc",
+      ) +
+      walletField(db, field) +
+      field("Invoice reference", "reference", 'maxlength="32"') +
+      field("Document date", "documentDate", 'type="date"') +
+      field("Repeat monthly from (optional)", "next", 'type="date"'),
     "Save entry",
     (d) => update(incoming ? "in" : "out", d, "Cash entry saved"),
   );
@@ -1150,46 +1323,69 @@ function businessForm(edit) {
     !state.user && !edit ? go("signup", "Create account") : "",
   );
 }
-function stockForm(id) {
-  const item = db.stock[id];
-  if (item && state.hidden) {
-    modal.close();
-    return message("Show balances to edit existing prices.");
-  }
-  form(
-    item ? "Restock" : "Add stock",
-    (item ? "" : scanButton("stock", "Scan label or invoice")) +
-      (item
-        ? pair(item.name, item.qty + " " + tr("in stock"), true)
-        : textField("Product name") +
-          '<div class="stock-catalog"><label>' +
-          tr("Suggested items by category") +
-          '<select></select></label><div class="suggestions" role="group" aria-label="Product suggestions"></div></div>') +
-      field(
-        "Barcode or SKU (optional)",
-        "barcode",
-        'maxlength="48"',
-        item?.barcode,
-      ) +
-      field(
-        "Quantity to add",
-        "qty",
-        'required type="number" inputmode="numeric" step="1" min="' +
-          (item ? 0 : 1) +
-          '" max="99999"',
-        "1",
-      ) +
-      rupees("Unit price (Rs)", item ? item.price / 100 : ""),
-    item ? "Update stock" : "Add product",
-    (d) => update("stock", { ...d, id }, "Stock updated"),
+function stockForm(id, seed) {
+  if (state.hidden && id != null)
+    return error("Show balances to edit existing prices.");
+  return stockEditor(
+    { db, stats, form, field, rupees, textField, scanButton, update },
+    id,
+    seed,
   );
-  if (!item)
-    suggestItems(
-      $("#modal .stock-catalog"),
-      db.profile?.type,
-      db.stock,
-      $('#modal input[name="name"]'),
-    );
+}
+function inventoryReport() {
+  const { cost, retail, margin, unknown } = stockMetrics(db.stock);
+  show(
+    "Inventory",
+    pair("Products", String(db.stock.length)) +
+      pair("Stock at cost", money(cost)) +
+      pair("Retail value", money(retail)) +
+      pair("Potential gross profit", money(margin)) +
+      (unknown
+        ? pair("Missing costs excluded from profit", String(unknown))
+        : "") +
+      "<h3>Expiry within 30 days or expired</h3>" +
+      (db.stock
+        .map((p, i) =>
+          expiring(p)
+            ? row("product:" + i, productTitle(p), p.expiry, p.qty + " left")
+            : "",
+        )
+        .join("") || empty("None")) +
+      "<h3>Low stock</h3>" +
+      (lowRows() || empty("None")) +
+      go("print", "Print / Save PDF"),
+  );
+}
+function reduction(id) {
+  return (
+    field("Discount", "discount" + id, priceAttrs) +
+    '<label>Discount type<select id="discountType' +
+    id +
+    '"><option value="flat">' +
+    esc(unit()) +
+    '</option><option value="percent">%</option></select></label>'
+  );
+}
+function saleOptions() {
+  const value = (k) => $('#modal [name="' + k + '"]').value;
+  const lineOptions = {};
+  for (const i of Object.keys(cart))
+    lineOptions[i] = {
+      rate: value("rate" + i),
+      discount: value("discount" + i),
+      type: $("#discountType" + i).value,
+    };
+  return {
+    lineOptions,
+    redeem: billAccount === "" ? 0 : value("redeem"),
+    override: $("#modal [name=override]").checked,
+    digital: value("digital"),
+    wallet: value("wallet"),
+    wholesale: $("#wholesale").checked,
+    tax: $("#tax").checked,
+    discount: value("discount"),
+    discountType: $("#discountType").value,
+  };
 }
 function bill() {
   if (!db.stock.some((p) => p.qty > 0))
@@ -1201,7 +1397,42 @@ function bill() {
   const items = db.stock
     .map(
       (p, i) =>
-        `<div class="row"><span class="who">${esc(p.name)}<small>${money(p.price)} · ${p.qty} ${tr("left")}</small></span><div class="quantity">${btn("minus:" + i, icon("minus", 15), "", "Remove one " + p.name)}<span id="qty${i}">${cart[i] || 0}</span>${btn("plus:" + i, icon("plus", 15), "", "Add one " + p.name)}</div></div>`,
+        '<div data-product="' +
+        i +
+        '"><div class="row"><span class="who">' +
+        esc(productTitle(p)) +
+        "<small>" +
+        money(p.price) +
+        " · " +
+        p.qty +
+        " " +
+        tr("left") +
+        '</small></span><div class="quantity">' +
+        btn(
+          "minus:" + i,
+          icon("minus", 15),
+          "",
+          "Remove one " + productTitle(p),
+        ) +
+        '<span id="qty' +
+        i +
+        '">' +
+        (cart[i] || 0) +
+        "</span>" +
+        btn("plus:" + i, icon("plus", 15), "", "Add one " + productTitle(p)) +
+        "</div></div>" +
+        "<details><summary>Set quantity, price or discount</summary>" +
+        field(
+          "Quantity",
+          "count" + i,
+          'inputmode="decimal" maxlength="13" data-count="' + i + '"',
+          cart[i] || 0,
+        ) +
+        field("Override price per unit", "rate" + i, priceAttrs) +
+        reduction(i) +
+        '<output id="line' +
+        i +
+        '"></output></details></div>',
     )
     .join("");
   show(
@@ -1210,7 +1441,11 @@ function bill() {
       esc(modeLabel()) +
       "</p>" +
       scanButton("bill", "Scan product") +
+      '<input type="search" id="posSearch" placeholder="Find product, size or SKU" aria-label="Find product">' +
       items +
+      '<details><summary>Prices, discount &amp; tax</summary><label><input id="wholesale" type="checkbox">Use wholesale prices where available</label>' +
+      reduction("") +
+      '<label><input id="tax" type="checkbox">Apply product tax after discounts</label></details>' +
       "<label>" +
       tr("Payment") +
       '<select id="billAccount"><option value="">' +
@@ -1229,7 +1464,7 @@ function bill() {
         )
         .join("") +
       '</select></label><div id="split" hidden><label>' +
-      tr("Cash paid now") +
+      tr("Total paid now") +
       " (" +
       esc(unit()) +
       ')<input id="paid" inputmode="decimal" maxlength="12" value="0"></label><p>' +
@@ -1238,43 +1473,100 @@ function bill() {
       ) +
       "</p>" +
       dateField() +
-      '</div><div id="total"></div>' +
+      overrideBox +
+      '<div id="availablePoints"></div>' +
+      field(
+        "Redeem points (1 per currency unit)",
+        "redeem",
+        'type="number" min="0" step="1"',
+        "0",
+      ) +
+      "</div>" +
+      billPayments(db, field) +
+      '<div id="total"></div>' +
+      btn("quote", "Save customer quote", "secondary") +
       btn("record", "Save bill", "primary"),
   );
   $("#billAccount").value = billAccount;
   $("#billAccount").onchange = (e) => {
     billAccount = e.target.value;
     $("#split").hidden = billAccount === "";
+    $("#modal [name=redeem]").value = "0";
+    const available = points(db, +billAccount);
+    $("#availablePoints").innerHTML = pair(
+      "Available points",
+      state.hidden ? "••••" : String(available),
+    );
     $("#paid").value = "0";
     $('[name="due"]').value = "";
     billTotal();
   };
-  $("#paid").oninput = billTotal;
+  $("#posSearch").oninput = (e) => {
+    for (const el of modal.querySelectorAll("[data-product]"))
+      el.hidden = !match(
+        searchable(db.stock[el.dataset.product]),
+        e.target.value,
+      );
+  };
+  for (const el of modal.querySelectorAll(
+    'input:not([type="search"]),select:not(#billAccount)',
+  ))
+    el.oninput = () => {
+      const i = el.dataset.count;
+      if (i != null) {
+        if (el.value === "" || /^0+(\.0+)?$/.test(el.value)) delete cart[i];
+        else cart[i] = el.value;
+      }
+      billTotal();
+    };
   billTotal();
 }
 function billTotal() {
-  const total = Object.entries(cart).reduce(
-    (n, [i, q]) => n + q * db.stock[i].price,
-    0,
-  );
-  $("#total").innerHTML = pair("Bill total", money(total));
-  let valid = total > 0;
-  if (billAccount !== "") {
-    try {
+  let valid = false;
+  $("#error").textContent = "";
+  $("#total").innerHTML = "";
+  for (const el of modal.querySelectorAll("output")) el.textContent = "";
+  try {
+    const { lines, total } = Object.keys(cart).length
+      ? billPrice(db.stock, cart, saleOptions())
+      : { lines: [], total: 0 };
+    for (const line of lines)
+      $("#line" + line.key).innerHTML = pair(
+        "Line total",
+        money(lineTotal(line)),
+      );
+    $("#total").innerHTML = pair("Bill total", money(total));
+    if (billAccount !== "") {
       const paid = toPaisa($("#paid").value);
+      const redeem = Number($("#modal [name=redeem]").value);
+      if (redeem && redeem > points(db, +billAccount))
+        throw Error("Insufficient loyalty points.");
       if (paid > total) throw Error("Cash paid exceeds the bill.");
       $("#total").innerHTML += pair("On credit", money(total - paid));
-      $("#error").textContent = "";
-    } catch (e) {
-      valid = false;
-      $("#error").textContent = e.message;
     }
-  } else $("#error").textContent = "";
+    const payment = splitPayment(
+      billAccount !== "" ? toPaisa($("#paid").value) : total,
+      saleOptions(),
+    );
+    if (payment.funds)
+      $("#total").innerHTML +=
+        pair("Cash portion", money(payment.cash)) +
+        pair(payment.wallet, money(payment.funds));
+    valid = total > 0;
+  } catch (e) {
+    $("#error").textContent = e.message;
+  }
   $('[data-action="record"]').disabled = !valid;
-  db.stock.forEach((p, i) => {
-    $("#qty" + i).textContent = cart[i] || 0;
-    $('[data-action="minus:' + i + '"]').disabled = !cart[i];
-    $('[data-action="plus:' + i + '"]').disabled = (cart[i] || 0) >= p.qty;
+  $('[data-action="quote"]').disabled =
+    !valid || billAccount === "" || Number($("#modal [name=redeem]").value) > 0;
+  modal.querySelectorAll("[data-product]").forEach((el, i) => {
+    const input = el.querySelector("[data-count]"),
+      p = db.stock[i];
+    if (input !== document.activeElement) input.value = cart[i] || 0;
+    el.querySelector(".quantity span").textContent = cart[i] || 0;
+    el.querySelector('[data-action="minus:' + i + '"]').disabled = !cart[i];
+    el.querySelector('[data-action="plus:' + i + '"]').disabled =
+      (cart[i] || 0) >= p.qty;
   });
 }
 function details(i) {
@@ -1285,15 +1577,36 @@ function details(i) {
     ? receipt(t, db.name, number, reversed, money)
     : '<div class="big">' +
       money(
-        t.reverses && t.method === "Split"
-          ? t.cash + t.delta
-          : t.cash || t.delta,
+        t.purchase
+          ? t.delta - t.cash
+          : t.returnOf || (t.reverses && t.method === "Split")
+            ? invoiceTotal(t)
+            : t.cash || t.funds || t.delta,
       ) +
       "</div>" +
+      (t.purchase
+        ? pair("Supplier credit", money(t.delta)) +
+          pair("Cash paid", money(-t.cash))
+        : "") +
       pair("Entry", "#" + number + (reversed ? " · " + tr("Reversed") : "")) +
       (db.name ? pair("Business", esc(db.name)) : "") +
       pair("Account", esc(t.name)) +
       pair("Payment", esc(tr(t.method))) +
+      (t.category ? pair("Category", esc(t.category)) : "") +
+      (t.wallet ? pair(t.wallet, money(t.funds, true)) : "") +
+      (t.toWallet ? pair(t.toWallet, money(-t.funds, true)) : "") +
+      (t.commission != null ? pair("Commission", money(t.commission)) : "") +
+      (t.reference ? pair("Reference", esc(t.reference)) : "") +
+      (t.documentDate ? pair("Document date", esc(t.documentDate)) : "") +
+      (t.returnOf
+        ? pair("Cash refund", money(-t.cash)) +
+          pair("Credit note", money(-t.delta))
+        : "") +
+      (t.purchase || [])
+        .map((l) =>
+          pair(productTitle(db.stock[l.key]) + " × " + l.qty, money(l.cost)),
+        )
+        .join("") +
       (t.reverses
         ? pair("Cash adjustment", money(t.cash, true)) +
           pair("Khata adjustment", money(t.delta, true))
@@ -1301,11 +1614,14 @@ function details(i) {
       pair("Date", dayKey(t.time) + " · " + timeOf(t.time)) +
       (t.description ? pair("Note", esc(t.description)) : "") +
       (t.lines || [])
-        .map((x) => pair(x.name + " × " + x.qty, money(x.price * x.qty)))
+        .map((x) => pair(productTitle(x) + " × " + x.qty, money(lineTotal(x))))
         .join("");
   show(
     t.bill ? "Bill #" + t.bill : t.note,
     content +
+      (t.bill && t.lines && !reversed
+        ? go("return:" + t.bill, "Return items")
+        : "") +
       (t.party != null ? go("party:" + t.party, "Open account") : "") +
       (t.bill
         ? primary("print", "Print / Save PDF", "receipt-text")
@@ -1329,13 +1645,18 @@ function search() {
   function draw() {
     const q = $("#query").value;
     const people = stats.all
-      .filter((p) => match(p.name + " " + (p.phone || ""), q))
+      .filter((p) =>
+        match(
+          [p.name, p.phone, p.secondary, p.business, p.tag, p.city].join(" "),
+          q,
+        ),
+      )
       .map((x) => partyRow(x));
     const products = db.stock.map((p, i) =>
-      match(p.name + " " + (p.barcode || ""), q)
+      match(searchable(p), q)
         ? row(
             "product:" + i,
-            p.name,
+            productTitle(p),
             p.qty + " " + tr("in stock"),
             money(p.price),
             tile("package", "orange"),
@@ -1364,7 +1685,16 @@ function search() {
         ),
       );
     $("#results").innerHTML =
-      [...people, ...products, ...links].join("") || empty("No matches");
+      [
+        ...people,
+        ...products,
+        ...(q
+          ? db.entries
+              .filter((t) => t.bill && matchesBill(t, q, "All", isReversed(t)))
+              .map(renderBill)
+          : []),
+        ...links,
+      ].join("") || empty("No matches");
   }
   $("#query").oninput = draw;
   draw();
@@ -1374,21 +1704,50 @@ const lowRows = () =>
     .map((x) =>
       row(
         "product:" + db.stock.indexOf(x),
-        x.name,
+        productTitle(x),
         "Low stock · " + x.qty + " left",
         icon("chevron-right", 16),
         tile("package", "orange"),
       ),
     )
     .join("");
-function statement(id) {
+function statementRange(id) {
+  const today = dayKey(Date.now());
+  form(
+    "Statement period",
+    field(
+      "From",
+      "from",
+      'type="date" required',
+      dayKey(Date.now() - 29 * DAY),
+    ) + field("Through", "to", 'type="date" required', today),
+    "Show statement",
+    (d) => {
+      if (d.from > d.to) throw Error("Check the date range.");
+      statement(id, d.from, d.to);
+    },
+    undefined,
+    go("week:" + id, "Last 7 days") + go("statement:" + id, "Full history"),
+  );
+}
+function statement(id, from = "", to = "9999-12-31") {
   const p = stats.all[id];
-  let balance = p.opening;
+  const opening = db.entries.reduce(
+    (n, t) => n + (t.party === id && dayKey(t.time) < from ? t.delta : 0),
+    p.opening,
+  );
+  let balance = opening,
+    increased = 0,
+    received = 0;
   const lines = db.entries
-    .filter((t) => t.party === id)
+    .filter(
+      (t) => t.party === id && dayKey(t.time) >= from && dayKey(t.time) <= to,
+    )
     .reverse()
     .map((t) => {
       balance += t.delta;
+      increased += Math.max(0, t.delta);
+      received += Math.max(0, -t.delta);
       return (
         '<div class="statement"><p>' +
         dayKey(t.time) +
@@ -1405,44 +1764,74 @@ function statement(id) {
     "Account statement",
     (db.name ? pair("Business", esc(db.name)) : "") +
       pair("Account", esc(p.name)) +
-      pair("Opening balance", money(p.opening)) +
+      (from ? pair("Period", esc(from + " — " + to)) : "") +
+      go("statement-range:" + id, "Choose period") +
+      pair("Opening balance", money(opening)) +
       lines.join("") +
-      pair(openBalance(p), money(p.balance)) +
+      pair("Increases", money(increased)) +
+      pair("Reductions", money(received)) +
+      pair("Closing balance", money(balance)) +
       go("print", "Print / Save PDF"),
   );
 }
 function remind(id) {
   if (state.hidden) return error("Show balances before sharing a reminder.");
   const p = stats.all[id];
-  const note =
-    "Hello " +
-    p.name +
-    ", your balance" +
-    (db.name ? " with " + db.name : "") +
-    " is " +
-    unit() +
-    " " +
-    currency.format(p.balance / 100) +
-    (p.due ? ", due " + p.due : "") +
-    ". Thank you.";
+  const total = unit() + " " + currency.format(p.balance / 100);
   const number = (p.phone || "")
     .replace(/\D/g, "")
     .replace(/^00/, "")
     .replace(/^0/, "92");
+  const notes = {
+    English:
+      "Hello " +
+      p.name +
+      ", your balance" +
+      (db.name ? " with " + db.name : "") +
+      " is " +
+      total +
+      (p.due ? ", due " + p.due : "") +
+      ". Thank you.",
+    اردو:
+      "السلام علیکم " +
+      p.name +
+      "، آپ کے ذمے " +
+      total +
+      " باقی ہیں۔ " +
+      (p.due ? "ادائیگی کی تاریخ " + p.due + "۔ " : "") +
+      "شکریہ۔ " +
+      db.name,
+    پښتو:
+      "سلام " +
+      p.name +
+      "، ستاسو پاتې پیسې " +
+      total +
+      " دي. " +
+      (p.due ? "د ورکړې نېټه " + p.due + ". " : "") +
+      "مننه. " +
+      db.name,
+  };
   show(
     "Payment reminder",
-    '<p class="notice" id="reminder">' +
-      esc(note) +
-      "</p>" +
-      (number ? pair("WhatsApp recipient", "+" + esc(number)) : "") +
-      "<p>Review the recipient and send the message in WhatsApp.</p>" +
-      '<a class="primary share" target="_blank" rel="noopener noreferrer" href="https://wa.me/' +
-      number +
-      "?text=" +
-      encodeURIComponent(note) +
-      '">Open WhatsApp</a>' +
+    pick("Language", "language", Object.keys(notes)) +
+      '<label>Message<textarea dir="auto" id="reminder" maxlength="1000" rows="5"></textarea></label>' +
+      (number ? pair("Recipient", "+" + esc(number)) : "") +
+      '<a id="waReminder" class="primary share" target="_blank" rel="noopener noreferrer">Open WhatsApp</a>' +
+      (number ? '<a id="smsReminder" class="link">Open SMS</a>' : "") +
       go("copy-reminder", "Copy message"),
   );
+  const select = $("#modal [name=language]"),
+    message = $("#reminder");
+  message.oninput = () => {
+    const body = encodeURIComponent(message.value);
+    $("#waReminder").href = "https://wa.me/" + number + "?text=" + body;
+    if (number) $("#smsReminder").href = "sms:+" + number + "?body=" + body;
+  };
+  select.onchange = () => {
+    message.value = notes[select.value];
+    message.oninput();
+  };
+  select.onchange();
 }
 function report() {
   const today = dayKey(Date.now());
@@ -1674,13 +2063,37 @@ function importForm() {
 }
 
 function staffForm(id) {
+  if (state.hidden && id != null)
+    return error("Show balances before editing pay rates.");
   const p = db.staff[id],
     title = p ? "Edit staff" : "Add staff";
   form(
     title,
     textField("Name", "name", p?.name) +
       textField("Role", "role", p?.role) +
-      phone(p?.phone),
+      phone(p?.phone) +
+      field("CNIC (with consent)", "cnic", 'maxlength="15"', p?.cnic) +
+      field(
+        "Emergency phone",
+        "emergency",
+        'type="tel" maxlength="20"',
+        p?.emergency,
+      ) +
+      field("Joining date", "joined", 'type="date"', p?.joined) +
+      pick("Salary basis", "payType", payTypes, p?.payType) +
+      field("Base rate", "rate", priceAttrs, (p?.rate || 0) / 100) +
+      field(
+        "Overtime per hour",
+        "overtimeRate",
+        priceAttrs,
+        (p?.overtimeRate || 0) / 100,
+      ) +
+      field(
+        "Commission %",
+        "commission",
+        priceAttrs,
+        (p?.commission || 0) / 100,
+      ),
     p ? "Save changes" : "Add staff",
     (d) => update("staff", { ...d, id }, "Staff saved"),
     "Staff records do not grant account access.",
@@ -1704,6 +2117,7 @@ function staffDetails(index) {
       (person.phone ? pair("Phone", esc(person.phone)) : "") +
       pair("Total paid", money(payments.reduce((n, t) => n - t.cash, 0))) +
       go("staff-edit:" + id, "Edit staff") +
+      go("payroll:" + id, "Calculate payslip") +
       '<div class="inline">' +
       btn("attendance:" + id, "Attendance", "secondary") +
       btn("wages:" + id, "Pay staff", "primary") +
@@ -1725,7 +2139,17 @@ function attendanceForm(id) {
   form(
     "Attendance",
     field("Date", "day", 'required type="date" max="' + today + '"', today) +
-      '<label>Status<select name="status"><option>Present</option><option>Absent</option><option>Half day</option><option>Leave</option></select></label>',
+      pick("Status", "status", statuses) +
+      field(
+        "Hours worked",
+        "hours",
+        'type="number" step="0.001" min="0" max="24"',
+      ) +
+      field(
+        "Overtime hours",
+        "overtime",
+        'type="number" step="0.001" min="0" max="24"',
+      ),
     "Save attendance",
     (d) => update("attendance", { ...d, id }, "Attendance saved"),
     person.name + " · Choose a date to add or update attendance.",
@@ -1733,6 +2157,18 @@ function attendanceForm(id) {
   const day = $('[name="day"]');
   day.onchange = () => {
     $('[name="status"]').value = person.attendance?.[day.value] || "Present";
+    $('[name="hours"]').value = person.hours?.[day.value] ?? 8;
+    $('[name="overtime"]').value = person.overtime?.[day.value] ?? 0;
+  };
+  $('[name="status"]').onchange = (e) => {
+    $('[name="hours"]').value = ["Leave", "Unpaid leave", "Absent"].includes(
+      e.target.value,
+    )
+      ? 0
+      : e.target.value === "Half day"
+        ? 4
+        : 8;
+    $('[name="overtime"]').value = 0;
   };
   day.onchange();
 }
@@ -1758,14 +2194,37 @@ function scanTools() {
         );
       if ((cart[i] || 0) >= db.stock[i].qty)
         return error("No more stock available.");
-      cart[i] = (cart[i] || 0) + 1;
+      try {
+        const qty = moveQuantity(cart[i] || 0, data.qty || 1);
+        if (qty > db.stock[i].qty)
+          return error("Insufficient stock for this quantity.");
+        cart[i] = qty;
+      } catch (e) {
+        return error(e.message);
+      }
+      $("#posSearch").value = "";
+      $("#posSearch").oninput({ target: $("#posSearch") });
       billTotal();
       $("#qty" + i).scrollIntoView({ block: "center" });
     },
   });
 }
+function screens() {
+  return bookScreens({
+    db,
+    stats,
+    form,
+    show,
+    field,
+    rupees,
+    money,
+    update,
+    transaction,
+    hidden: state.hidden,
+  });
+}
 async function route(action) {
-  const [a, b] = action.split(":"),
+  const [a, b, c, dueAmount] = action.split(":"),
     i = +b;
   if (a === "skip") return $("#main").focus();
   if (menu.some((x) => x[0] === a)) {
@@ -1889,7 +2348,57 @@ async function route(action) {
     case "preview":
       return toolPreview(b, show);
     case "new-plan":
-      return show(tr("New installment plan"), planPreview());
+      return screens().newPlan();
+    case "schedule":
+      return screens().schedule(i);
+    case "voice":
+      return voiceEntry({
+        form,
+        field,
+        cashForm,
+        partyEntry,
+        stats,
+        error,
+        khata: b === "khata",
+      });
+    case "recurring":
+      return recurring({ db, show, money, form, field, update });
+    case "repeat":
+      return recurring({ db, show, money, form, field, update }, i);
+    case "wallet":
+      return screens().wallet();
+    case "transfer":
+      return screens().transfer();
+    case "labels":
+      return screens().labels();
+    case "analysis":
+      return screens().reports();
+    case "payroll":
+      return screens().payrollForm(i);
+    case "present-all":
+      return form(
+        "Mark all present",
+        field("Date", "day", 'required type="date"', dayKey(Date.now())),
+        "Mark unrecorded days present",
+        (d) => update("present-all", d, "Attendance saved"),
+        "Preserves attendance already recorded.",
+      );
+    case "order":
+      return screens().order(i);
+    case "order-view":
+      return screens().orderView(i, +c);
+    case "utility":
+      return screens().utility();
+    case "quote-view":
+      return screens().quote(i, +c);
+    case "quote":
+      return update(
+        "quote",
+        { cart, ...saleOptions(), party: +billAccount },
+        "Quote saved to customer",
+      );
+    case "return":
+      return screens().returnForm(i);
     case "khata":
       return show(tr("Khata"), khata());
     case "period":
@@ -1917,6 +2426,17 @@ async function route(action) {
       return show(
         tr(a === "alerts" ? "Notifications" : "Reminders"),
         stats.overdue.map((p) => partyRow(p, true)).join("") +
+          upcoming(db)
+            .filter((r) => r.due <= dayKey(Date.now() + 3 * DAY))
+            .map((r) =>
+              row(
+                "repeat:" + r.number,
+                r.t.name,
+                r.status + " · " + r.due,
+                money(Math.abs(r.t.cash || r.t.funds)),
+              ),
+            )
+            .join("") +
           (a === "alerts" ? lowRows() : "") ||
           empty("You’re all caught up", "circle-check"),
       );
@@ -1936,6 +2456,14 @@ async function route(action) {
       return details(i);
     case "stock":
       return stockForm();
+    case "inventory-report":
+      return inventoryReport();
+    case "adjust":
+      return adjustment(db.stock[i], i, { form, field, update });
+    case "variant": {
+      const { name, brand, supplier, category, unit } = db.stock[i];
+      return stockForm(undefined, { name, brand, supplier, category, unit });
+    }
     case "product":
       return stockForm(i);
     case "bill":
@@ -1946,7 +2474,12 @@ async function route(action) {
     case "plus":
       cart[i] = Math.max(
         0,
-        Math.min(db.stock[i].qty, (cart[i] || 0) + (a === "plus" ? 1 : -1)),
+        Math.min(
+          db.stock[i].qty,
+          (Math.round((Number(cart[i]) || 0) * 1000) +
+            (a === "plus" ? 1000 : -1000)) /
+            1000,
+        ),
       );
       if (!cart[i]) delete cart[i];
       return billTotal();
@@ -1955,6 +2488,7 @@ async function route(action) {
         "sale",
         {
           cart,
+          ...saleOptions(),
           party: billAccount === "" ? null : +billAccount,
           paid: billAccount === "" ? null : $("#paid").value,
           due: billAccount === "" ? "" : $('[name="due"]').value,
@@ -1978,6 +2512,10 @@ async function route(action) {
         "The original entry stays in your records. An opposite entry will be recorded today.",
       );
     }
+    case "statement-range":
+      return statementRange(i);
+    case "week":
+      return statement(i, dayKey(Date.now() - 6 * DAY), dayKey(Date.now()));
     case "statement":
       return statement(i);
     case "print":
@@ -1989,7 +2527,7 @@ async function route(action) {
       return remind(i);
     case "copy-reminder":
       try {
-        await navigator.clipboard.writeText($("#reminder").textContent);
+        await navigator.clipboard.writeText($("#reminder").value);
         $('[data-action="copy-reminder"]').textContent = "Copied";
       } catch {
         error("Select the message and copy it manually.");
@@ -2037,7 +2575,14 @@ async function route(action) {
       return form(
         "Pay staff",
         pair("Staff member", esc(db.staff[i].name)) +
-          rupees() +
+          rupees(undefined, dueAmount ? Number(dueAmount) / 100 : "") +
+          field(
+            "Pay month",
+            "payMonth",
+            'type="month" required',
+            c || dayKey(Date.now()).slice(0, 7),
+          ) +
+          '<label><input type="checkbox" name="advance">Salary advance</label>' +
           field("Note (optional)", "note", 'maxlength="80"'),
         "Record cash out",
         (d) =>
@@ -2100,6 +2645,17 @@ document.addEventListener("click", (e) => {
 });
 document.addEventListener("keydown", (e) => {
   if (!state || root.hidden || busy || modal.open || $(".camera-panel")) return;
+  if (!e.target.closest("input,textarea,select,[contenteditable]")) {
+    const id = e.altKey
+      ? { c: "cash-entry", b: "bill", p: "customer" }[e.key.toLowerCase()]
+      : e.key === "/"
+        ? "search"
+        : null;
+    if (id) {
+      e.preventDefault();
+      return route(id);
+    }
+  }
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     search();

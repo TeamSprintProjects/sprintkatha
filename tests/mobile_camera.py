@@ -26,7 +26,7 @@ CAMERA = """
         '35201-1234567-8', 'Phone: 0300 1234567', 'Address: Park Road, Lahore'
       ] : [
         'City Paints', 'Invoice 1234', 'Item   Qty   Price   Amount',
-        'Primer  2  350  700', 'Roller  3  100  300', 'Grand Total Rs. 1,000.00',
+        'Primer  2 x 4L Drum  350  700', 'Roller  3 pcs  100  300', 'Grand Total Rs. 1,000.00',
         'Amount Paid 1500', 'Change 500'
       ];
       const draw = () => lines.forEach((s,i) => ctx.fillText(s,108,620+82*i));
@@ -74,16 +74,27 @@ def run(browser, profile):
     assert person["phone"] == "+923001234567" and person["address"] == "Park Road, Lahore", person
     tap("close")
     cash = scan("out")
-    assert cash == {"amount": "1000.00", "name": "City Paints"}, cash
+    assert cash["amount"] == "1000.00" and cash["name"] == "City Paints", cash
     tap("close")
     items = scan("stock")
-    assert items == dict(n0="Primer", q0="2", a0="350", n1="Roller", q1="3", a1="100"), items
+    expected = dict(n0="Primer", q0="2", unit0="Drum", size0="4 L", a0="350",
+                    n1="Roller", q1="3", unit1="Piece", a1="100")
+    assert expected.items() <= items.items(), items
     tap("close")
     page.evaluate("location.hash='inventory'")
     tap("stock")
     page.select_option(".stock-catalog select", "Painting")
     page.locator(".suggestions button").filter(has_text="Gypsum").tap()
     assert page.locator('#modal input[name="name"]').input_value() == "Gypsum (Jips)"
+    assert {"Gallon", "Quarter", "Drum", "Litre"} <= set(page.locator("#stockUnits option").evaluate_all("els=>els.map(el=>el.value)"))
+    page.fill('#modal [name="unit"]', "Mini tub")
+    page.fill('#modal [name="size"]', "750 ml")
+    page.fill('#modal [name="amount"]', "250")
+    page.locator('#modal button[type="submit"]').tap()
+    page.locator('#modal').wait_for(state="hidden")
+    page.reload()
+    tap("stock")
+    assert page.locator('#stockUnits option[value="Mini tub"]').count() == 1
     assert not errors, errors
     page.close()
 

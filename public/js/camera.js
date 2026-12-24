@@ -28,6 +28,7 @@ const tips = {
 };
 
 export function camera({
+  stock = [],
   mode = "auto",
   target,
   accept,
@@ -183,7 +184,7 @@ export function camera({
     const id = pairingId(raw);
     if (id && ["auto", "pair"].includes(selected)) return { kind: "pair", id };
     if (selected === "pair") return null;
-    const data = extract(raw, format, selected);
+    const data = extract(raw, format, selected, stock);
     return acceptsScan(data, selected, target) ? data : null;
   }
   function finish(data, image, output) {
@@ -277,6 +278,8 @@ export function camera({
     }
     if (candidate) {
       const { data, output } = candidate;
+      if (productCode && data.kind === "stock")
+        return finish({ ...data, barcode: productCode.barcode }, image, output);
       if (productCode && data.kind !== "receipt" && data.kind !== "cnic")
         return finish(productCode, image);
       output.disagreement = disagreement;

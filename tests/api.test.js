@@ -541,3 +541,61 @@ test("Unchanged sync skips the ledger batch, changed sync includes saved payment
   assert.equal(latest.body.shop.entries.length, 1);
   assert.equal(latest.body.shop.entries[0].cash, 2300);
 });
+
+test("custom pack variants, purchases, quotes, installment payments and credit notes survive database reload", async (t) => {
+  const { call, command } = fixture(t);
+  const session = await call("signup", config);
+  async function post(action, data) {
+    const result = await command(session, action, data);
+    assert.equal(result.status, 200, result.body.error);
+    session.body = result.body;
+  }
+  await post("party", { name: "Factory", supplier: true, amount: "0" });
+  await post("party", { name: "Buyer", supplier: false, amount: "0" });
+  const item = {
+    name: "Paint",
+    unit: "Local tin",
+    size: "750ml",
+    qty: 4,
+    amount: "250",
+    cost: "180",
+    tax: "10",
+  };
+  await post("stock-list", {
+    items: [item, { ...item, size: "1L" }],
+    purchase: true,
+    supplier: 0,
+    paid: "0",
+  });
+  const bad = await command(session, "stock-list", {
+    items: [item, { name: "Paint", qty: 1, amount: "125" }],
+  });
+  assert.equal(bad.status, 400);
+  await post("quote", { party: 1, cart: { 0: 2 }, tax: true });
+  await post("convert", {
+    party: 1,
+    id: 0,
+    paid: "200",
+    digital: "100",
+    wallet: "JazzCash",
+  });
+  await post("plan", { bill: 1, first: "2027-01-31", months: 3 });
+  await post("settle", { id: 1, amount: "50", wallet: "Bank" });
+  await post("return", { bill: 1, quantities: [1], note: "Wrong shade" });
+  const { shop } = (await call("state", null, session.cookie)).body;
+  assert.deepEqual(
+    shop.stock.map((p) => p.qty),
+    [3, 4],
+  );
+  assert.equal(shop.stock[1].size, "1 L");
+  assert.equal(shop.entries[2].lines[0].unit, "Local tin");
+  assert.equal(shop.entries[2].funds, 10000);
+  assert.equal(shop.parties[1].plans[0].months, 3);
+  assert.equal(summary(shop).receivable, 2500);
+  assert.equal(summary(shop).payable, 144000);
+  await post("import", {
+    file: { business: shop, version: 1, currency: "PKR", unit: "paisa" },
+    name: "Restored",
+  });
+  assert.equal(summary(session.body.shop).receivable, 2500);
+});

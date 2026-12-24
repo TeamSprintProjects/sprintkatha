@@ -1,6 +1,30 @@
+import {
+  activeEntries,
+  creditBills,
+  installmentSchedule,
+  refund,
+  transfer,
+  walletName,
+  walletBalance,
+  payTypes,
+  statuses,
+} from "./books.js";
+import {
+  extended,
+  quantity,
+  moveQuantity,
+  variant,
+  unitName,
+  sizeName,
+  matchingStock,
+  key,
+} from "./units.js";
+import { billPrice, lineTotal, percent } from "./pricing.js";
 // Only accept the fields a counter operator can enter. Balances, prices on
 // receipts, timestamps and stock movements are calculated here on the server.
 import {
+  accounts,
+  DAY,
   addEntry,
   applyParty,
   dayKey,
@@ -66,6 +90,78 @@ function contact(d) {
       : "",
   };
 }
+function partyFields(d, stored = false) {
+  const fields = {};
+  if (d.secondary != null)
+    fields.secondary = contact({ name: "Secondary", phone: d.secondary }).phone;
+  for (const k of ["city", "business", "tag"])
+    if (d[k] != null) fields[k] = text(d[k], 48, false);
+  if (d.limit != null && d.limit !== "")
+    fields.limit = stored ? integer(d.limit) : toPaisa(d.limit);
+  if (d.earnRate != null) fields.earnRate = integer(Number(d.earnRate), 100);
+  if (d.terms != null) fields.terms = integer(Number(d.terms), 365);
+  return fields;
+}
+function staffFields(d, stored = false) {
+  const fields = { ...contact(d), role: text(d.role) };
+  if (d.payType) {
+    check(payTypes.includes(d.payType));
+    fields.payType = d.payType;
+  }
+  for (const k of ["rate", "overtimeRate", "commission"])
+    if (d[k] != null) fields[k] = stored ? integer(d[k]) : toPaisa(d[k] || "0");
+  check(
+    !fields.commission || fields.commission <= 10000,
+    "Check commission percentage.",
+  );
+  if (d.joined != null) fields.joined = date(d.joined);
+  if (d.emergency != null)
+    fields.emergency = contact({ name: "Emergency", phone: d.emergency }).phone;
+  return fields;
+}
+function hours(v) {
+  const n = quantity(v || 0, "Hour", true);
+  check(n <= 24, "A day has at most 24 hours.");
+  return n;
+}
+function financialMethod(t, d) {
+  if (!d.wallet || !t.cash) return;
+  const wallet = walletName(d.wallet);
+  if (wallet === "Cash") return;
+  Object.assign(t, { wallet, funds: t.cash, cash: 0, method: "Digital" });
+}
+function orderLines(db, lines, stored = false) {
+  check(
+    Array.isArray(lines) && lines.length > 0 && lines.length <= 50,
+    "Select 1 to 50 products.",
+  );
+  const out = lines.map((l) => {
+    const p = row(db.stock, l.key);
+    return {
+      key: l.key,
+      qty: quantity(l.qty, p.unit),
+      cost: stored
+        ? integer(l.cost, 99999999999, 1)
+        : amount({ amount: l.cost }),
+    };
+  });
+  check(new Set(out.map((l) => l.key)).size === out.length);
+  integer(
+    out.reduce((n, l) => n + extended(l.qty, l.cost), 0),
+    99999999999,
+    1,
+  );
+  return out;
+}
+function planFields(d) {
+  const first = date(d.first);
+  check(first, "Select a first payment date.");
+  return {
+    bill: integer(Number(d.bill), 999999999, 1),
+    months: integer(Number(d.months), 120, 1),
+    first,
+  };
+}
 function amount(d) {
   const n = toPaisa(d.amount);
   check(n > 0, "Enter an amount greater than zero.");
@@ -98,6 +194,99 @@ function barcode(value) {
   check(!code || /^[\w./-]+$/.test(code), "Check your product code.");
   return code;
 }
+function stockFields(d, stored = false) {
+  const money = (value) => (stored ? integer(value) : toPaisa(value));
+  const out = {};
+  for (const field of ["category", "brand", "batch", "sku", "unit", "size"]) {
+    const max =
+      field === "unit" ? 24 : field === "size" || field === "batch" ? 32 : 48;
+    let val = text(d[field] ?? "", max, false);
+    if (field === "unit") val = unitName(val);
+    if (field === "size") val = sizeName(val);
+    if (val) out[field] = text(val, max);
+  }
+  for (const field of ["cost", "wholesale", "tax"])
+    if (d[field] != null && d[field] !== "") out[field] = money(d[field]);
+  if (out.tax != null) check(out.tax <= 10000, "Tax cannot exceed 100%.");
+  if (d.minimum != null && d.minimum !== "")
+    out.minimum = quantity(d.minimum, out.unit, true);
+  if (d.expiry) out.expiry = date(d.expiry);
+  if (d.supplier != null && d.supplier !== "")
+    out.supplier = integer(Number(d.supplier), 999999999);
+  return out;
+}
+function uniqueItem(stock, item, id) {
+  if (item.barcode)
+    check(
+      !stock.some(
+        (p, i) =>
+          i !== id && matchingStock([p], { barcode: item.barcode }) === 0,
+      ),
+      "That code belongs to another product.",
+    );
+  if (item.sku || item.barcode)
+    check(
+      !stock.some(
+        (p, i) =>
+          i !== id &&
+          ((p.sku && key(p.sku) === key(item.barcode)) ||
+            (p.barcode && key(p.barcode) === key(item.sku))),
+      ),
+      "This SKU or barcode is assigned to another product.",
+    );
+  if (item.sku)
+    check(
+      !stock.some((p, i) => i !== id && key(p.sku) === key(item.sku)),
+      "Duplicate SKU.",
+    );
+  check(
+    !stock.some((p, i) => i !== id && variant(p) === variant(item)),
+    "Open the existing product to restock, or choose another size, unit or batch.",
+  );
+}
+function recordStock(db, d) {
+  const previous = d.id != null ? row(db.stock, d.id) : null;
+  const next = {
+    name: previous?.name || text(d.name),
+    barcode: barcode(d.barcode ?? previous?.barcode),
+    price: amount(d),
+    ...stockFields(previous || {}, true),
+    ...stockFields(d),
+  };
+  for (const k of [
+    "brand",
+    "sku",
+    "size",
+    "batch",
+    "category",
+    "unit",
+    "expiry",
+    "minimum",
+    "cost",
+    "wholesale",
+    "tax",
+    "supplier",
+  ])
+    if (d[k] === "") delete next[k];
+  if (next.supplier != null)
+    check(row(db.parties, next.supplier).supplier, "Choose a supplier.");
+  if (previous)
+    for (const k of ["unit", "size", "batch"])
+      if (previous[k] && key(next[k]) !== key(previous[k]))
+        throw Error(
+          "Create a separate stock item to change the unit, size or batch.",
+        );
+  next.qty = moveQuantity(
+    previous?.qty || 0,
+    quantity(d.qty, next.unit, !!previous),
+  );
+  quantity(next.qty, next.unit, true);
+  uniqueItem(db.stock, next, d.id);
+  if (previous?.moves) next.moves = previous.moves;
+  if (previous) db.stock[d.id] = next;
+  else db.stock.push(next);
+  return previous ? d.id : db.stock.length - 1;
+}
 export function createShop(d) {
   const shop = newBusiness(text(d.name), text(d.owner), toPaisa(d.amount));
   if (d.profile) shop.profile = profile(d.profile);
@@ -105,12 +294,13 @@ export function createShop(d) {
 }
 export function checkTotals(db) {
   const totals = summary(db);
-  const retail = db.stock.reduce((n, x) => n + x.price * x.qty, 0);
+  const retail = db.stock.reduce((n, x) => n + extended(x.qty, x.price), 0);
   const turnover = db.entries.reduce(
-    (n, x) => n + Math.abs(x.cash) + Math.abs(x.delta),
+    (n, x) => n + Math.abs(x.cash) + Math.abs(x.funds || 0) + Math.abs(x.delta),
     db.opening,
   );
-  for (const n of [retail, turnover, totals.receivable, totals.payable])
+  const costs = db.stock.reduce((n, p) => n + extended(p.qty, p.cost || 0), 0);
+  for (const n of [costs, retail, turnover, totals.receivable, totals.payable])
     check(
       Number.isSafeInteger(n) && n <= 900000000000000,
       "This would exceed the supported total.",
@@ -133,6 +323,31 @@ function reverse(db, d) {
     "This entry has already been corrected.",
   );
   const reason = text(d.reason, 80);
+  const live = activeEntries(db);
+  check(
+    !live.some((r) => r.repeats === number),
+    "Reverse the following recurring payment first.",
+  );
+  if (original.bill)
+    check(
+      !live.some((r) => r.returnOf === original.bill),
+      "Reverse the credit notes for this bill first.",
+    );
+  if (original.returnOf) {
+    check(
+      live.find((r) => r.returnOf === original.returnOf) === original,
+      "Reverse the latest return on this bill first.",
+    );
+    const bill = live.find((t) => t.bill === original.returnOf);
+    for (const [i, q] of original.quantities.entries()) {
+      const p = db.stock[bill.lines[i].key];
+      p.qty = moveQuantity(p.qty, q, true);
+    }
+  }
+  for (const l of original.purchase || []) {
+    const p = db.stock[l.key];
+    p.qty = moveQuantity(p.qty, l.qty, true);
+  }
   const { name, party, staff, method, cash, delta } = original;
   if (delta) {
     const p = summary(db).all[party];
@@ -149,7 +364,7 @@ function reverse(db, d) {
   }
   for (const line of original.lines || []) {
     const item = row(db.stock, +line.key);
-    item.qty = integer(item.qty + line.qty, 999999999);
+    item.qty = moveQuantity(item.qty, line.qty);
   }
   addEntry(db, {
     name,
@@ -158,6 +373,13 @@ function reverse(db, d) {
     method,
     reverses: number,
     note: "Reversal #" + number,
+    ...(original.wallet
+      ? {
+          wallet: original.wallet,
+          funds: -original.funds,
+          ...(original.toWallet ? { toWallet: original.toWallet } : {}),
+        }
+      : {}),
     cash: -cash,
     delta: -delta,
     description: reason,
@@ -165,14 +387,165 @@ function reverse(db, d) {
 }
 export function change(db, action, d) {
   const partyId =
-    action === "sale"
+    action === "sale" || action === "convert"
       ? d.party
       : action === "credit" || action === "settle"
         ? d.id
         : null;
   const priorDue =
     partyId != null ? (row(db.parties, partyId).due ?? "") : null;
+  const account = partyId != null ? accounts(db)[partyId] : null;
+  const due = () =>
+    date(d.due) ||
+    (!account?.balance && account?.terms
+      ? dayKey(Date.now() + account.terms * DAY)
+      : "");
   switch (action) {
+    case "order": {
+      const p = row(db.parties, d.party);
+      check(p.supplier);
+      const lines = orderLines(db, d.lines);
+      (p.orders ??= []).push({ lines, time: Date.now() });
+      break;
+    }
+    case "receive": {
+      const p = row(db.parties, d.party);
+      const order = row(p.orders || [], d.id);
+      check(!order.received && p.supplier, "Choose an open purchase order.");
+      const items = order.lines.map((l) => {
+        const { name, unit, size, batch, barcode, price } = db.stock[l.key];
+        return {
+          name,
+          unit,
+          size,
+          batch,
+          barcode,
+          qty: l.qty,
+          cost: l.cost / 100,
+          amount: price / 100,
+        };
+      });
+      change(db, "stock-list", {
+        purchase: true,
+        supplier: d.party,
+        items,
+        paid: d.paid,
+        due: d.due,
+        reference: "PO-" + (d.party + 1) + "-" + (d.id + 1),
+      });
+      db.parties[d.party].orders[d.id].received = db.entries.length;
+      break;
+    }
+    case "utility": {
+      const wallet = walletName(d.wallet);
+      const value = amount(d),
+        commission = toPaisa(d.commission || 0);
+      check(
+        commission <= value && wallet !== "Cash",
+        "Check the wallet and commission.",
+      );
+      check(
+        (walletBalance(db).get(wallet) || 0) >= value - commission,
+        "Insufficient wallet funds.",
+      );
+      check(value > commission, "Commission must be below face value.");
+      check(d.category, "Choose or enter a service.");
+      const category = text(d.category);
+      addEntry(db, {
+        name: text(d.name),
+        note: "Utility / load",
+        category,
+        method: "Utility",
+        wallet,
+        funds: commission - value,
+        cash: value,
+        commission,
+      });
+      break;
+    }
+    case "transfer":
+      addEntry(db, transfer(db, d.from, d.to, amount(d)));
+      break;
+    case "plan": {
+      const plan = planFields(d);
+      const selected = creditBills(db, accounts(db), dayKey(Date.now())).find(
+        (b) => b.t.bill === plan.bill,
+      );
+      check(
+        selected?.rest && !selected.plan,
+        "Choose an outstanding bill without a plan.",
+      );
+      const list = installmentSchedule(
+        selected.t.delta,
+        plan.months,
+        plan.first,
+        selected.t.delta - selected.rest,
+        dayKey(Date.now()),
+      );
+      const p = db.parties[selected.t.party];
+      (p.plans ??= []).push(plan);
+      const next = list.find((r) => r.status !== "Paid").due;
+      if (!p.due || p.due > next) p.due = next;
+      break;
+    }
+    case "return": {
+      const bill = integer(d.bill, 999999999, 1);
+      const t = activeEntries(db).find((t) => t.bill === bill);
+      check(
+        t &&
+          Array.isArray(d.quantities) &&
+          d.quantities.length === t.lines.length,
+      );
+      const { total, quantities } = refund(db, bill, d.quantities);
+      const outstanding =
+        creditBills(db, accounts(db), dayKey(Date.now())).find((b) => b.t === t)
+          ?.rest || 0;
+      const credit = Math.min(total, outstanding);
+      const reason = text(d.note, 80);
+      for (const [i, q] of quantities.entries()) {
+        const p = db.stock[t.lines[i].key];
+        p.qty = moveQuantity(p.qty, q);
+      }
+      addEntry(db, {
+        name: t.name,
+        note: "Return #" + bill,
+        description: reason,
+        returnOf: bill,
+        quantities,
+        party: t.party,
+        cash: credit - total,
+        delta: -credit,
+        method: "Return",
+      });
+      if (credit && accounts(db)[t.party].balance === 0)
+        db.parties[t.party].due = "";
+      break;
+    }
+    case "quote": {
+      const p = row(db.parties, d.party);
+      check(
+        !p.supplier &&
+          d.cart &&
+          typeof d.cart === "object" &&
+          !Array.isArray(d.cart) &&
+          Object.keys(d.cart).length <= 250,
+        "Choose a customer and items for the quote.",
+      );
+      check(!Number(d.redeem || 0), "Redeem points on a direct sale only.");
+      (p.quotes ??= []).push({
+        ...billPrice(db.stock, d.cart, d),
+        time: Date.now(),
+      });
+      break;
+    }
+    case "convert": {
+      const p = row(db.parties, d.party);
+      const q = row(p.quotes || [], d.id);
+      check(!p.supplier && !q.converted, "This quote is already invoiced.");
+      sale(db, null, d.party, toPaisa(d.paid), due(), d, q);
+      q.converted = db.entries[0].bill;
+      break;
+    }
     case "reverse":
       reverse(db, d);
       break;
@@ -196,11 +569,12 @@ export function change(db, action, d) {
       db.owner = text(d.owner);
       break;
     case "party": {
-      const info = contact(d),
+      const info = { ...contact(d), ...partyFields(d) },
         due = date(d.due);
       if (d.id != null) {
         const p = row(db.parties, d.id);
         Object.assign(p, info, { due });
+        if (d.limit === "") delete p.limit;
       } else {
         const opening = toPaisa(d.amount);
         check(typeof d.supplier === "boolean");
@@ -209,74 +583,179 @@ export function change(db, action, d) {
           created: Date.now(),
           opening,
           supplier: d.supplier,
-          due: opening ? due : "",
+          due: opening
+            ? due || (info.terms ? dayKey(Date.now() + info.terms * DAY) : "")
+            : "",
         });
       }
       break;
     }
     case "settle":
     case "credit":
-      row(db.parties, d.id);
+      if (
+        action === "credit" &&
+        !account.supplier &&
+        account.limit != null &&
+        amount(d) + account.balance > account.limit &&
+        d.override !== true
+      )
+        throw Error(
+          "Credit limit exceeded. Confirm the owner override to proceed.",
+        );
       applyParty(
         db,
         d.id,
         amount(d),
         action === "settle",
         text(d.note ?? "", 80, false),
-        date(d.due),
+        action === "credit" ? due() : date(d.due),
       );
+      if (action === "settle") financialMethod(db.entries[0], d);
       break;
+    case "repeat": {
+      const t =
+        db.entries[db.entries.length - integer(d.number, db.entries.length, 1)];
+      const active = activeEntries(db);
+      check(
+        t.next &&
+          active.includes(t) &&
+          !active.some((r) => r.repeats === d.number),
+        "This recurrence is no longer active.",
+      );
+      const next = date(d.next);
+      check(
+        !next || next > t.next,
+        "Select a later date for the next recurrence.",
+      );
+      addEntry(db, {
+        name: t.name,
+        category: t.category,
+        note: t.note,
+        method: t.method,
+        cash: t.cash,
+        ...(t.wallet ? { wallet: t.wallet, funds: t.funds } : {}),
+        repeats: d.number,
+        ...(next ? { next } : {}),
+      });
+      break;
+    }
     case "in":
     case "out":
       addEntry(db, {
         name: text(d.name),
         note: action === "in" ? "Cash in" : "Cash out",
         cash: action === "in" ? amount(d) : -amount(d),
+        category: text(d.category || "Misc"),
+        ...(d.next ? { next: date(d.next) } : {}),
+        ...(d.reference ? { reference: text(d.reference, 32) } : {}),
+        ...(d.documentDate ? { documentDate: date(d.documentDate) } : {}),
       });
+      financialMethod(db.entries[0], d);
       break;
     case "stock-list": {
       check(
         Array.isArray(d.items) && d.items.length > 0 && d.items.length <= 50,
         "Choose 1 to 50 products.",
       );
+      const stock = db.stock.slice();
+      const stage = {
+        ...db,
+        stock,
+        parties: db.parties.map((p) => ({ ...p })),
+        entries: db.entries.slice(),
+      };
+      const purchase = [];
+      let total = 0;
+      const supplier = d.purchase ? row(stage.parties, d.supplier) : null;
+      if (supplier) check(supplier.supplier, "Select a supplier.");
       for (const item of d.items) {
-        const id = db.stock.findIndex(
-          (p) => p.name.toLowerCase() === text(item.name).toLowerCase(),
-        );
-        change(db, "stock", {
-          name: item.name,
-          qty: item.qty,
-          amount: item.amount,
+        const ref = {
+          name: text(item.name),
+          ...stockFields(item),
+          barcode: barcode(item.barcode),
+        };
+        const id = matchingStock(stock, ref);
+        if (id >= 0)
+          check(
+            variant(stock[id]) === variant(ref),
+            "Scanned code and size do not match. Check the item.",
+          );
+        if (
+          id < 0 &&
+          stock.some(
+            (p) =>
+              key(p.name) === key(ref.name) &&
+              (!ref.unit || key(ref.unit) === key(p.unit)) &&
+              (!ref.size || key(ref.size) === key(p.size)) &&
+              (!ref.batch || key(ref.batch) === key(p.batch)),
+          )
+        )
+          throw Error(
+            "Choose the matching size and unit for " + ref.name + ".",
+          );
+        const pos = recordStock(stage, {
+          ...item,
+          ...(supplier ? { supplier: d.supplier } : {}),
+          barcode: ref.barcode || stock[id]?.barcode,
           id: id < 0 ? null : id,
         });
+        if (supplier) {
+          check(ref.cost > 0, "Check every purchase cost.");
+          const qty = quantity(item.qty, stock[pos].unit);
+          purchase.push({ key: pos, qty, cost: ref.cost });
+          total += extended(qty, ref.cost);
+        }
       }
+      if (supplier) {
+        integer(total, 99999999999, 1);
+        const paid = toPaisa(d.paid || 0);
+        check(paid <= total, "Payment exceeds purchase cost.");
+        addEntry(stage, {
+          name: supplier.name,
+          note: "Purchase received",
+          method: !paid ? "Credit" : paid === total ? "Cash" : "Split",
+          cash: -paid,
+          delta: total - paid,
+          party: d.supplier,
+          purchase,
+          category: "Purchase",
+          ...(d.reference ? { reference: text(d.reference, 32) } : {}),
+        });
+        if (total > paid && d.due) supplier.due = date(d.due);
+      }
+      checkTotals(stage);
+      db.stock = stock;
+      db.entries = stage.entries;
+      db.parties = stage.parties;
       break;
     }
     case "stock": {
-      const code = barcode(d.barcode ?? db.stock[d.id]?.barcode);
+      recordStock(db, d);
+      break;
+    }
+    case "adjust": {
+      const p = row(db.stock, d.id);
+      const qty = quantity(d.qty, p.unit);
       check(
-        !code || !db.stock.some((p, i) => p.barcode === code && i !== d.id),
-        "That code belongs to another product.",
+        [
+          "Damaged",
+          "Lost",
+          "Expired",
+          "Returned to supplier",
+          "Customer return",
+          "Count increase",
+          "Count decrease",
+        ].includes(d.reason),
       );
-      const price = amount(d);
-      check(
-        ["number", "string"].includes(typeof d.qty) && /^\d{1,5}$/.test(d.qty),
-        "Enter a whole quantity.",
-      );
-      const qty = integer(Number(d.qty), 99999, d.id == null ? 1 : 0);
-      if (d.id != null) {
-        const item = row(db.stock, d.id);
-        item.qty = integer(item.qty + qty, 999999999);
-        item.price = price;
-        item.barcode = code;
-      } else {
-        const name = text(d.name);
-        check(
-          !db.stock.some((p) => p.name.toLowerCase() === name.toLowerCase()),
-          "Open this product in Inventory to restock it.",
-        );
-        db.stock.push({ name, qty, price, barcode: code });
-      }
+      const note = text(d.note, 80);
+      const increase = ["Customer return", "Count increase"].includes(d.reason);
+      p.qty = moveQuantity(p.qty, qty, !increase);
+      (p.moves ??= []).push({
+        time: Date.now(),
+        reason: d.reason,
+        note,
+        qty: increase ? qty : -qty,
+      });
       break;
     }
     case "sale":
@@ -293,13 +772,22 @@ export function change(db, action, d) {
         d.cart,
         d.party,
         d.paid == null ? null : toPaisa(d.paid),
-        date(d.due),
+        due(),
+        d,
       );
       break;
     case "staff": {
-      const info = { ...contact(d), role: text(d.role) };
+      const info = staffFields(d);
       if (d.id == null) db.staff.push(info);
       else Object.assign(row(db.staff, d.id), info);
+      break;
+    }
+    case "present-all": {
+      const day = date(d.day);
+      check(day && day <= dayKey(Date.now()));
+      for (const p of db.staff)
+        if (!p.joined || p.joined <= day)
+          (p.attendance ??= {})[day] ??= "Present";
       break;
     }
     case "attendance": {
@@ -309,7 +797,16 @@ export function change(db, action, d) {
         day && day <= dayKey(Date.now()),
         "Choose today or an earlier date.",
       );
-      check(["Present", "Absent", "Half day", "Leave"].includes(d.status));
+      check(statuses.includes(d.status));
+      check(
+        !person.joined || person.joined <= day,
+        "The date precedes the joining date.",
+      );
+      const worked = hours(d.hours ?? (d.status === "Half day" ? 4 : 8)),
+        extra = hours(d.overtime);
+      check(worked + extra <= 24, "Check hours and overtime.");
+      (person.hours ??= {})[day] = worked;
+      (person.overtime ??= {})[day] = extra;
       person.attendance ??= {};
       person.attendance[day] = d.status;
       break;
@@ -319,7 +816,9 @@ export function change(db, action, d) {
       addEntry(db, {
         name: person.name,
         staff: d.id,
-        note: "Staff payment",
+        note: d.advance ? "Salary advance" : "Staff payment",
+        category: "Staff Wages",
+        payMonth: payMonth(d.payMonth || dayKey(Date.now()).slice(0, 7)),
         description: text(d.note ?? "", 80, false),
         cash: -amount(d),
       });
@@ -327,6 +826,22 @@ export function change(db, action, d) {
     }
     default:
       throw Error("Unknown action.");
+  }
+  if (["settle", "return", "reverse"].includes(action)) {
+    const party = db.entries[0].party;
+    if (db.parties[party]?.plans?.length) {
+      const all = accounts(db);
+      const plans = creditBills(db, all, dayKey(Date.now())).filter(
+        (b) => b.t.party === party && b.plan && b.rest,
+      );
+      const next = plans
+        .flatMap((b) =>
+          b.schedule.filter((r) => r.status !== "Paid").map((r) => r.due),
+        )
+        .sort()[0];
+      if (next && plans.reduce((n, b) => n + b.rest, 0) === all[party].balance)
+        db.parties[party].due = next;
+    }
   }
   if (partyId != null && priorDue !== (db.parties[partyId].due ?? "")) {
     Object.assign(db.entries[0], {
@@ -337,6 +852,10 @@ export function change(db, action, d) {
   checkTotals(db);
 }
 
+function payMonth(value) {
+  check(/^\d{4}-(0[1-9]|1[0-2])$/.test(text(value, 7)), "Choose a pay month.");
+  return value;
+}
 // Rebuild a version-1 export from an allowlist. Imports always create a new
 // business, never replace a shop or accept owner IDs from the backup.
 export function restore(file, name) {
@@ -360,6 +879,7 @@ export function restore(file, name) {
     check(typeof p.supplier === "boolean");
     return {
       ...contact(p),
+      ...partyFields(p, true),
       supplier: p.supplier,
       opening: integer(p.opening),
       created: timestamp(p.created ?? 0),
@@ -370,19 +890,81 @@ export function restore(file, name) {
     name: text(p.name),
     barcode: barcode(p.barcode),
     price: integer(p.price, 99999999999, 1),
-    qty: integer(p.qty, 999999999),
+    ...stockFields(p, true),
+    qty: quantity(p.qty, p.unit, true),
+    ...(p.moves
+      ? {
+          moves: p.moves.map((m) => ({
+            time: timestamp(m.time),
+            note: text(m.note, 80),
+            reason: text(m.reason),
+            qty: quantity(Math.abs(m.qty), p.unit) * (m.qty < 0 ? -1 : 1),
+          })),
+        }
+      : {}),
   }));
-  const codes = db.stock.map((p) => p.barcode).filter(Boolean);
+  const variants = new Set(),
+    skus = new Set();
+  for (const p of db.stock) {
+    check(!variants.has(variant(p)), "Duplicate stock variant.");
+    variants.add(variant(p));
+    if (p.supplier != null) check(row(db.parties, p.supplier).supplier);
+    if (p.sku) {
+      check(!skus.has(key(p.sku)), "Duplicate SKU.");
+      skus.add(key(p.sku));
+    }
+  }
+  const codes = db.stock
+    .map((p) => p.barcode)
+    .filter(Boolean)
+    .map((v) => (/^0\d{12}$/.test(v) ? v.slice(1) : v));
   check(new Set(codes).size === codes.length, "Duplicate product codes.");
   for (const p of source.staff) {
-    db.staff.push({ ...contact(p), role: text(p.role), attendance: {} });
+    db.staff.push({
+      ...staffFields(p, true),
+      attendance: {},
+      hours: {},
+      overtime: {},
+    });
     for (const [day, status] of Object.entries(p.attendance || {})) {
-      check(
-        date(day) &&
-          ["Present", "Absent", "Half day", "Leave"].includes(status),
-      );
-      db.staff.at(-1).attendance[day] = status;
+      check(date(day) && statuses.includes(status));
+      const person = db.staff.at(-1);
+      person.attendance[day] = status;
+      if (p.hours?.[day] != null) person.hours[day] = hours(p.hours[day]);
+      if (p.overtime?.[day] != null)
+        person.overtime[day] = hours(p.overtime[day]);
+      check((person.hours[day] || 0) + (person.overtime[day] || 0) <= 24);
     }
+  }
+  function readLines(input) {
+    check(Array.isArray(input) && input.length > 0 && input.length <= 250);
+    const lines = input.map((l) => {
+      const key = String(l.key);
+      check(/^(0|[1-9]\d*)$/.test(key));
+      row(db.stock, +key);
+      return {
+        key,
+        name: text(l.name),
+        ...stockFields(l, true),
+        qty: quantity(l.qty, l.unit),
+        ...(l.discount ? { discount: integer(l.discount) } : {}),
+        ...(l.taxRate
+          ? { taxRate: integer(l.taxRate, 10000), tax: integer(l.tax) }
+          : {}),
+        price: integer(l.price, 99999999999, 1),
+      };
+    });
+    for (const l of lines) {
+      const base = extended(l.qty, l.price) - (l.discount || 0);
+      check(
+        base >= 0 && (l.tax || 0) === percent(base, l.taxRate || 0),
+        "Invalid discount or tax.",
+      );
+    }
+    const total = lines.reduce((n, l) => n + lineTotal(l), 0);
+    check(new Set(lines.map((l) => l.key)).size === lines.length);
+    integer(total, 99999999999, 1);
+    return { lines, total };
   }
   const bills = new Set(),
     reversed = new Set();
@@ -396,6 +978,54 @@ export function restore(file, name) {
       cash: integer(t.cash, 99999999999, -99999999999),
       delta: integer(t.delta, 99999999999, -99999999999),
     };
+    if (t.category) v.category = text(t.category);
+    if (t.next || t.repeats) {
+      check(
+        t.party == null &&
+          t.staff == null &&
+          !t.bill &&
+          !t.reverses &&
+          ["Cash in", "Cash out"].includes(t.note) &&
+          ["Cash", "Digital"].includes(t.method) &&
+          !!t.cash !== !!t.wallet &&
+          v.category,
+      );
+      if (t.next) v.next = date(t.next);
+      if (t.repeats) v.repeats = integer(t.repeats, source.entries.length, 1);
+    }
+    if (t.documentDate) v.documentDate = date(t.documentDate);
+    if (t.reference) v.reference = text(t.reference, 32);
+    if (t.wallet) {
+      v.wallet = walletName(t.wallet);
+      v.funds = integer(t.funds, 99999999999, -99999999999);
+      check(v.wallet !== "Cash" && v.funds);
+      if (t.toWallet) {
+        v.toWallet = walletName(t.toWallet);
+        check(
+          v.toWallet !== "Cash" &&
+            v.toWallet !== v.wallet &&
+            v.method === "Transfer",
+        );
+      }
+    } else check(!t.funds && !t.toWallet);
+    if (v.method === "Utility" && !t.reverses) {
+      v.commission = integer(t.commission);
+      check(
+        v.cash > 0 &&
+          v.funds < 0 &&
+          v.cash + v.funds === v.commission &&
+          !t.bill &&
+          t.party == null,
+      );
+    }
+    if (v.method === "Transfer")
+      check(
+        v.wallet &&
+          v.cash === (v.toWallet ? 0 : -v.funds) &&
+          t.party == null &&
+          t.staff == null &&
+          !t.bill,
+      );
     if (t.party != null) {
       row(db.parties, t.party);
       v.party = t.party;
@@ -403,6 +1033,8 @@ export function restore(file, name) {
     if (t.staff != null) {
       row(db.staff, t.staff);
       v.staff = t.staff;
+      check(!v.wallet);
+      v.payMonth = payMonth(t.payMonth || dayKey(t.time).slice(0, 7));
       check(
         (t.reverses ? v.cash > 0 : v.cash < 0) &&
           !v.delta &&
@@ -422,36 +1054,73 @@ export function restore(file, name) {
       check(!bills.has(t.bill) && t.lines.length > 0 && t.lines.length <= 250);
       bills.add(t.bill);
       v.bill = integer(t.bill, 999999999, 1);
-      v.lines = t.lines.map((l) => {
-        const key = String(l.key);
-        check(/^(0|[1-9]\d*)$/.test(key));
-        row(db.stock, +key);
-        return {
-          key,
-          name: text(l.name),
-          qty: integer(l.qty, 999999999, 1),
-          price: integer(l.price, 99999999999, 1),
-        };
-      });
-      const total = v.lines.reduce((n, l) => n + l.qty * l.price, 0);
+      if (t.earnRate) v.earnRate = integer(t.earnRate, 100);
+      if (t.redeemed) v.redeemed = integer(t.redeemed, 999999999);
+      const { lines, total } = readLines(t.lines);
+      v.lines = lines;
       check(
-        total === v.cash + v.delta &&
+        total === v.cash + (v.funds || 0) + v.delta &&
+          (v.funds || 0) >= 0 &&
           total <= 99999999999 &&
           v.cash >= 0 &&
           v.delta >= 0 &&
           !db.parties[v.party]?.supplier,
       );
+    } else if (t.purchase) {
+      check(
+        !v.wallet &&
+          db.parties[v.party]?.supplier &&
+          v.delta >= 0 &&
+          v.cash <= 0 &&
+          t.purchase.length > 0 &&
+          t.purchase.length <= 50,
+      );
+      v.purchase = t.purchase.map((l) => ({
+        key: l.key,
+        qty: quantity(l.qty, row(db.stock, l.key).unit),
+        cost: integer(l.cost, 99999999999, 1),
+      }));
+      check(
+        v.purchase.reduce((n, l) => n + extended(l.qty, l.cost), 0) ===
+          v.delta - v.cash,
+      );
+    } else if (t.returnOf) {
+      check(!v.wallet && v.delta <= 0 && v.cash <= 0);
+      v.returnOf = integer(t.returnOf, 999999999, 1);
+      v.quantities = t.quantities.map((q) => quantity(q, "kg", true));
     } else if (v.party != null) {
       check(
         v.delta > 0
-          ? !v.cash
+          ? !v.cash && !v.wallet
           : v.delta < 0 &&
-              v.cash === (db.parties[v.party].supplier ? v.delta : -v.delta),
+              v.cash + (v.funds || 0) ===
+                (db.parties[v.party].supplier ? v.delta : -v.delta),
       );
-    } else check(v.cash);
+    } else check(v.cash || v.wallet);
     return v;
   });
   db.entries.forEach((v, i) => {
+    if (v.repeats) {
+      const index = db.entries.length - v.repeats,
+        prev = db.entries[index];
+      check(
+        index > i &&
+          prev.next &&
+          prev.cash === v.cash &&
+          prev.wallet === v.wallet &&
+          prev.funds === v.funds &&
+          (!v.next || v.next > prev.next),
+      );
+    }
+    if (v.returnOf) {
+      const before = { ...db, entries: db.entries.slice(i + 1) };
+      const t = before.entries.find((t) => t.bill === v.returnOf);
+      check(t && t.party === v.party && t.lines.length === v.quantities.length);
+      check(
+        refund(before, v.returnOf, v.quantities).total === -v.delta - v.cash,
+        "Invalid return amount.",
+      );
+    }
     if (!v.reverses) return;
     const index = db.entries.length - v.reverses,
       orig = db.entries[index];
@@ -461,9 +1130,57 @@ export function restore(file, name) {
         orig.party === v.party &&
         orig.staff === v.staff &&
         orig.cash === -v.cash &&
+        orig.wallet === v.wallet &&
+        orig.toWallet === v.toWallet &&
+        (orig.funds || 0) === -(v.funds || 0) &&
         orig.delta === -v.delta,
       "Invalid reversal.",
     );
+  });
+  db.parties.forEach((p, id) => {
+    const old = source.parties[id];
+    if (old.plans) {
+      check(!p.supplier);
+      p.plans = old.plans.map((d) => {
+        const plan = planFields(d),
+          t = db.entries.find((t) => t.bill === plan.bill && t.party === id);
+        check(t && t.delta);
+        installmentSchedule(t.delta, plan.months, plan.first, 0, "");
+        return plan;
+      });
+      check(new Set(p.plans.map((v) => v.bill)).size === p.plans.length);
+    }
+    if (old.orders) {
+      check(p.supplier);
+      p.orders = old.orders.map((order) => {
+        const v = {
+          lines: orderLines(db, order.lines, true),
+          time: timestamp(order.time),
+        };
+        if (order.received) {
+          const t =
+            db.entries[
+              db.entries.length - integer(order.received, db.entries.length, 1)
+            ];
+          check(t.purchase && t.party === id);
+          v.received = order.received;
+        }
+        return v;
+      });
+    }
+    if (old.quotes) {
+      check(!p.supplier);
+      p.quotes = old.quotes.map((q) => {
+        const v = { time: timestamp(q.time), ...readLines(q.lines) };
+        if (q.converted) {
+          check(
+            db.entries.some((t) => t.bill === q.converted && t.party === id),
+          );
+          v.converted = q.converted;
+        }
+        return v;
+      });
+    }
   });
   checkTotals(db);
   return db;

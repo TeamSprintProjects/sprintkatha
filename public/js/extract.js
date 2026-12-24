@@ -1,3 +1,5 @@
+import { unpack, unitName, sizeName, readUnit, extended } from "./units.js";
+export { matchingStock as stockIndex } from "./units.js";
 // Scan results are untrusted input. Return only candidate form values, never
 // commands, external destinations or the source image.
 const clean = (s, max = 48) =>
@@ -92,59 +94,131 @@ export function contactsFromText(raw) {
     })
     .filter((p) => p.name || p.phone);
 }
-function product(o) {
+function product(o, stock = [], literal = false) {
+  const label = clean(o.name || o.product || o.item, 100);
+  const parts = literal ? { name: label } : unpack(label, stock);
+  const unit = unitName(clean(o.unit || o.uom || parts.unit, 24));
+  const size = sizeName(clean(o.size || o.packSize || parts.size, 32));
+  const qty = String(o.qty ?? o.quantity ?? "1");
   return {
     kind: "stock",
-    name: clean(o.name || o.product || o.item),
+    name: clean(parts.name),
     barcode: sku(o.barcode ?? o.sku ?? o.code),
-    qty: /^[1-9]\d{0,4}$/.test(o.qty ?? o.quantity)
-      ? String(o.qty ?? o.quantity)
-      : "1",
+    qty: /^\d{1,9}(?:\.\d{1,3})?$/.test(qty) && Number(qty) > 0 ? qty : "",
     amount: number(o.price ?? o.unitPrice ?? o.amount),
+    ...(unit ? { unit } : {}),
+    ...(size ? { size } : {}),
+    ...(o.category ? { category: clean(o.category) } : {}),
+    ...(o.batch ? { batch: clean(o.batch, 32) } : {}),
   };
 }
-function receiptLines(lines) {
+const minor = (value) => Math.round(Number(number(value)) * 100);
+function agrees(qty, price, total) {
+  try {
+    return (
+      !!number(price) &&
+      !!number(total) &&
+      extended(qty, minor(price)) === minor(total)
+    );
+  } catch {
+    return false;
+  }
+}
+function parseItem(line, stock, bill) {
+  if (line.length > 256) return;
+  line = line.replace(/(?:1\s*\/\s*4|¼)\s*(?:gallons?|gal)\b/gi, "Quarter");
+  line = line.replace(/(\d)\s*[x×*]\s*(?=\d+(?:\.\d+)?\s*[\p{L}])/iu, "$1 x ");
+  line = line.replace(
+    /(\d)\s*[@×*x]\s*(?=(?:rs\.?\s*)?\d+(?:\.\d{1,2})?(?:\s+\d+(?:\.\d{1,2})?)?$)/i,
+    "$1 @ ",
+  );
+  const match = line.match(
+    /^(.+?)\s+(?:rs\.?\s*|pkr\s*)?([\d,.]+)(?:\s+([\d,.]+))?$/i,
+  );
+  if (!match) return;
+  let [, name, price, extension] = match;
+  const tail = name
+    .replace(/\s*[@×*]\s*$/, "")
+    .replace(/(\d)\s*x\s*$/i, "$1")
+    .trim();
+  const parts = unpack(tail, stock);
+  const count = parts.name.match(/^(.+?)\s+(\d+(?:\.\d{1,3})?)(?:\s*[x*×])?$/i);
+  const numbered = tail.match(/^(.+?)\s+(?:size|sz)\s*[:#-]?\s*(\d{1,3})$/i);
+  const split = tail.match(
+    /^(.+?)\s+(\d+(?:\.\d{1,3})?)(?:\s*([\p{L}][\p{L} .-]{0,23}))?$/iu,
+  );
+  const leading = tail.match(/^(\d+(?:\.\d{1,3})?)\s*(?:[x×*]\s*|\s+)(.+)$/i);
+  let qty, unit, size;
+  if (numbered && extension) {
+    name = numbered[1];
+    size = numbered[2];
+    qty = price;
+    price = extension;
+    extension = null;
+  } else if (count && (parts.size || parts.unit)) {
+    name = count[1];
+    qty = count[2];
+    size = parts.size;
+    unit = parts.unit;
+  } else if (leading) {
+    qty = leading[1];
+    name = leading[2];
+  } else if (
+    split &&
+    (!split[3] || readUnit(split[3], stock)) &&
+    (!extension || !parts.size || agrees(split[2], price, extension))
+  ) {
+    name = split[1];
+    qty = split[2];
+    unit = readUnit(split[3], stock);
+  } else if (extension) {
+    qty = price;
+    price = extension;
+    extension = null;
+    name = tail;
+  } else {
+    if (
+      !bill ||
+      /\d/.test(parts.name) ||
+      !/^[\p{L} .()/-]{2,48}$/u.test(parts.name)
+    )
+      return;
+    qty = "1";
+    name = tail;
+  }
+  if (!number(price) || !Number(qty) || !/[\p{L}]/u.test(name)) return;
+  const numberedName = name.match(
+    /^(.+?)\s+(?:size|sz)\s*[:#-]?\s*(\d{1,3})$/i,
+  );
+  if (numberedName) {
+    size = numberedName[2];
+    name = numberedName[1];
+  }
+  const item = product({ name, qty, unit, size, price }, stock);
+  if (!/[\p{L}]/u.test(item.name) || !item.qty) return;
+  if (extension && !agrees(item.qty, price, extension)) item.checkTotal = true;
+  return item;
+}
+function receiptLines(lines, stock) {
   const result = [];
   const bill = lines.some((l) =>
     /total|receipt|invoice|کل رقم|میزان|amount (?:due|payable)/i.test(l),
   );
   for (const line of lines) {
     if (
-      /^(?:sub.?total|total|grand|net|tax|amount|cash|balance|paid|change|discount|invoice|date|phone|tel|mobile|cell|whatsapp|gst|vat|receipt|bill|qty|item\s+qty|sku|price|mrp|barcode|rs|pkr|cnic|name|identity|customer|taxes|payment|round|service charge|delivery|tip)\b/i.test(
+      /^(?:sub.?total|total|grand|net|tax|amount|cash|balance|paid|change|discount|invoice|date|phone(?=\s*[:+\d])|tel|mobile(?=\s*[:+\d])|cell|whatsapp|gst|vat|receipt|bill|qty|item\s+qty|sku|price|mrp|barcode|rs|pkr|cnic|name|identity|customer|taxes|payment|round|service charge|delivery|tip)\b/i.test(
         line,
       )
     )
       continue;
-    const m =
-      line
-        .match(
-          /^(\d{1,5})\s*[x×*]\s*([\p{L}].{1,47}?)\s+([\d,.]+)\s+[\d,.]+$/iu,
-        )
-        ?.map((v, i, a) => (i === 1 ? a[2] : i === 2 ? a[1] : v)) ||
-      line
-        .match(/^(\d{1,5})\s+([\p{L}].{1,47}?)\s+([\d,.]+)\s+[\d,.]+$/u)
-        ?.map((v, i, a) => (i === 1 ? a[2] : i === 2 ? a[1] : v)) ||
-      line.match(
-        /^(.{2,48}?)\s+(\d{1,5})\s*(?:[x×@*]\s*|\s+)(?:rs\.?\s*)?([\d,.]+)(?:\s+[\d,.]+)?$/i,
-      ) ||
-      line
-        .match(/^(\d{1,5})\s*[x×*]\s*(.+?)\s+([\d,.]+)$/i)
-        ?.map((s, i, a) => (i === 1 ? a[2] : i === 2 ? a[1] : s));
     if (
-      /^(?:کل رقم|میزان|[*#|])|(?:\+?92[ -]?|0)3\d{2}[ -]?\d{3}[ -]?\d{4}\b/.test(
+      /^(?:کل رقم|میزان|[*#])|(?:\+?92[ -]?|0)3\d{2}[ -]?\d{3}[ -]?\d{4}\b/.test(
         line,
       )
     )
       continue;
-    if (m && Number(m[2]) && number(m[3]) && /[\p{L}]/u.test(m[1]))
-      result.push(product({ name: m[1], qty: m[2], price: m[3] }));
-    else if (bill) {
-      const simple = line.match(
-        /^([\p{L}][\p{L} .()/-]{1,45})\s+(?:rs\.?\s*)?([\d,.]+)$/iu,
-      );
-      if (simple && number(simple[2]))
-        result.push(product({ name: simple[1], qty: 1, price: simple[2] }));
-    }
+    const item = parseItem(line.replace(/\s*\|\s*/g, " ").trim(), stock, bill);
+    if (item) result.push(item);
   }
   return result.slice(0, 50);
 }
@@ -179,7 +253,7 @@ function totalAmount(lines) {
   }
   return best;
 }
-export function extract(raw, format = "text", mode = "auto") {
+export function extract(raw, format = "text", mode = "auto", stock = []) {
   if (typeof raw !== "string" || raw.length > 30000) return null;
   const s = digits(raw.trim()).replace(/[‐‑‒–—−]/g, "-");
   if (!s) return null;
@@ -208,7 +282,9 @@ export function extract(raw, format = "text", mode = "auto") {
           ? o.items
               .filter((i) => i && typeof i === "object")
               .slice(0, 50)
-              .map(product)
+              .map((i) =>
+                product(i, stock, !!(i.unit || i.uom || i.size || i.packSize)),
+              )
           : [],
       };
     }
@@ -219,7 +295,7 @@ export function extract(raw, format = "text", mode = "auto") {
       o.price != null ||
       o.type === "stock"
     )
-      return product(o);
+      return product(o, stock, !!(o.unit || o.uom || o.size || o.packSize));
     if (/^\d{5}-?\d{7}-?\d$/.test(o.cnic))
       return { ...person(o), kind: "cnic", cnic: String(o.cnic) };
     if (o.phone || o.name || o.fullName) return person(o);
@@ -298,7 +374,7 @@ export function extract(raw, format = "text", mode = "auto") {
       cnic: cnic.slice(1).join("-"),
     };
   }
-  const items = receiptLines(lines);
+  const items = receiptLines(lines, stock);
   const bill = /\b(?:invoice|receipt|cash memo|sub.?total|grand total)\b/i.test(
     s,
   );
@@ -309,6 +385,18 @@ export function extract(raw, format = "text", mode = "auto") {
         first && !items.some((i) => first.includes(i.name)) ? first : "",
       ),
       amount: total,
+      ...(s.match(
+        /\b(?:invoice|bill)\s*(?:number|no\.?|#)\s*[:#-]?\s*([\w/-]{1,32})/i,
+      )
+        ? {
+            reference: s.match(
+              /\b(?:invoice|bill)\s*(?:number|no\.?|#)\s*[:#-]?\s*([\w/-]{1,32})/i,
+            )[1],
+          }
+        : {}),
+      ...(s.match(/\b\d{1,4}[./-]\d{1,2}[./-]\d{2,4}\b/)
+        ? { date: s.match(/\b\d{1,4}[./-]\d{1,2}[./-]\d{2,4}\b/)[0] }
+        : {}),
       items,
     };
   }
@@ -321,14 +409,19 @@ export function extract(raw, format = "text", mode = "auto") {
     s.match(/\b(?:sku|barcode|item code)\b\s*[:=#-]?\s*([\w./-]+)/i)?.[1] ||
     s.match(/^\d{8,14}$/m)?.[0];
   if (price || barcode)
-    return product({
-      name: first
-        ?.replace(/^(?:product|item)\s*:\s*/i, "")
-        .replace(/\s+(?:rs\.?|price|mrp|pkr)\b.*/i, ""),
-      price,
-      barcode,
-      qty: s.match(/(?:qty|quantity)\s*[:=]?\s*(\d+)/i)?.[1],
-    });
+    return product(
+      {
+        name: first
+          ?.replace(/^(?:product|item)\s*:\s*/i, "")
+          .replace(/\s+(?:rs\.?|price|mrp|pkr)\b.*/i, ""),
+        price,
+        barcode,
+        qty: s.match(/(?:qty|quantity)\s*[:=]?\s*(\d+(?:\.\d+)?)/i)?.[1],
+        unit: s.match(/^(?:unit|uom)\s*[:=]\s*(.+)$/im)?.[1],
+        size: s.match(/^(?:size|pack size)\s*[:=]\s*(.+)$/im)?.[1],
+      },
+      stock,
+    );
   return null;
 }
 
@@ -349,44 +442,23 @@ export function acceptsScan(data, mode, target) {
   return mode === "auto" && (product || contact || receipt);
 }
 
-// Different detectors may report the same UPC-A as a zero-prefixed EAN-13.
-// Prefer an exact code over an equivalent code, then a non-conflicting name.
-export function stockIndex(stock, { barcode, name }) {
-  if (barcode) {
-    const exact = stock.findIndex((p) => p.barcode === barcode);
-    if (exact >= 0) return exact;
-    const alias = /^\d{12}$/.test(barcode)
-      ? "0" + barcode
-      : /^0\d{12}$/.test(barcode)
-        ? barcode.slice(1)
-        : "";
-    if (alias) {
-      const match = stock.findIndex((p) => p.barcode === alias);
-      if (match >= 0) return match;
-    }
-  }
-  return name
-    ? stock.findIndex(
-        (p) =>
-          (!barcode || !p.barcode) &&
-          p.name.toLowerCase() === name.toLowerCase(),
-      )
-    : -1;
-}
-
 // Prefer invoices where the recognized rows reconcile. A discrepancy
 // triggers another read, never an automatic change to a price or quantity.
 export function itemsMatchTotal(data) {
   if (data.kind !== "receipt" || !data.items.length || !data.amount)
     return null;
-  const minor = (value) => Math.round(Number(value) * 100);
-  if (data.items.some((item) => !item.amount)) return false;
-  return (
-    data.items.reduce(
-      (sum, item) => sum + Number(item.qty) * minor(item.amount),
-      0,
-    ) === minor(data.amount)
-  );
+  if (data.items.some((item) => !item.amount || !item.qty || item.checkTotal))
+    return false;
+  try {
+    return (
+      data.items.reduce(
+        (sum, item) => sum + extended(item.qty, minor(item.amount)),
+        0,
+      ) === minor(data.amount)
+    );
+  } catch {
+    return false;
+  }
 }
 
 // A strong page average can hide a weak name or a missing total.

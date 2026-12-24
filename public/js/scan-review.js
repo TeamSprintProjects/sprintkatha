@@ -1,3 +1,4 @@
+import { productTitle } from "./units.js";
 import { itemsMatchTotal } from "./extract.js";
 import { esc } from "./ui.js";
 
@@ -67,6 +68,11 @@ export function reviewScan({
     ["Email", data.email],
     ["Address", data.address],
     ["Barcode", data.barcode],
+    ["Unit", data.unit],
+    ["Size", data.size],
+    ["Batch", data.batch],
+    ["Date", data.date],
+    ["Invoice", data.reference],
     ["Quantity", data.qty],
     [
       data.kind === "stock" ? "Price" : "Total",
@@ -85,7 +91,7 @@ export function reviewScan({
       )
       .join("")}</dl>
     ${idOption ? '<label class="id-permission"><input type="checkbox" ' + (includeID ? "checked" : "") + ">Include CNIC with permission<span></span></label>" : ""}
-    ${data.items?.length ? `<details class="read-items"><summary>${data.items.length} bill item${data.items.length === 1 ? "" : "s"}</summary>${data.items.map((i) => "<p>" + esc(i.name) + " × " + esc(i.qty) + (i.amount && !hidden ? " · " + esc(i.amount) + " each" : "") + "</p>").join("")}</details>` : ""}
+    ${data.items?.length ? `<details class="read-items"><summary>${data.items.length} bill item${data.items.length === 1 ? "" : "s"}</summary>${data.items.map((i) => "<p>" + esc(productTitle(i)) + " × " + esc(i.qty) + (i.amount && !hidden ? " · " + esc(i.amount) + " each" : "") + "</p>").join("")}</details>` : ""}
     ${output?.text && !hidden ? `<details><summary>Detected text</summary><pre dir="auto">${esc(output.text.slice(0, 30000))}</pre></details>` : ""}
     ${!hidden && itemsMatchTotal(data) === false ? '<p class="notice">Items and total differ. Check for missed lines, tax or discounts.</p>' : ""}
     <p class="quiet">${output?.disagreement ? "Two readings differed. Verify the fields against the image. " : output?.confidence < 65 ? "Check unclear text carefully. " : ""}Confirm where to fill these details. You can edit before saving.</p>

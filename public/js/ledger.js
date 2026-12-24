@@ -1,16 +1,10 @@
+import { points, splitPayment } from "./books.js";
+import { decimal, billPrice } from "./pricing.js";
+import { lowStock, moveQuantity } from "./units.js";
 // Monetary values are integer paisa. A party balance is a receivable for a
 // customer and a payable for a supplier. A positive cash entry increases cash.
 export const sum = (rows, key) => rows.reduce((n, r) => n + r[key], 0);
-export const toPaisa = (s) => {
-  if (typeof s !== "string" && typeof s !== "number")
-    throw Error("Enter an amount.");
-  const parts = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(String(s).trim());
-  if (!parts)
-    throw Error(
-      "Enter an amount up to 999,999,999.99 with at most two decimals.",
-    );
-  return Number(parts[1]) * 100 + Number((parts[2] || "").padEnd(2, "0"));
-};
+export const toPaisa = decimal;
 export function newBusiness(name, owner, opening = 0) {
   return {
     name,
@@ -78,7 +72,7 @@ export function summary(db, now = Date.now()) {
     incoming,
     outgoing,
     net: incoming - outgoing,
-    low: db.stock.filter((x) => x.qty < 5),
+    low: db.stock.filter(lowStock),
   };
 }
 export function history(db, days, now = Date.now()) {
@@ -120,23 +114,18 @@ export function applyParty(db, id, amount, settling, description, due) {
   if (p.balance + delta === 0) db.parties[id].due = "";
   else if (due) db.parties[id].due = due;
 }
-export function sale(db, cart, party = null, received = null, due = "") {
-  const lines = [];
-  for (const [key, qty] of Object.entries(cart)) {
-    const item = db.stock[key];
-    if (
-      !/^(0|[1-9]\d*)$/.test(key) ||
-      !item ||
-      !Number.isSafeInteger(qty) ||
-      qty < 1 ||
-      qty > item.qty
-    )
-      throw Error("Check the available stock for each item.");
-    lines.push({ key, name: item.name, qty, price: item.price });
-  }
-  const amount = lines.reduce((n, line) => n + line.qty * line.price, 0);
-  if (!lines.length || !Number.isSafeInteger(amount) || amount > 99999999999)
-    throw Error("Select items for a bill of up to Rs 999,999,999.99.");
+export function sale(
+  db,
+  cart,
+  party = null,
+  received = null,
+  due = "",
+  options = {},
+  quote = null,
+) {
+  const { lines, total: amount } = quote || billPrice(db.stock, cart, options);
+  if (lines.some((l) => db.stock[l.key].qty < l.qty))
+    throw Error("Check available stock before converting this quote.");
   const client = party === null ? null : db.parties[party];
   if (party !== null && (!client || client.supplier))
     throw Error("Choose a customer for this bill.");
@@ -148,17 +137,46 @@ export function sale(db, cart, party = null, received = null, due = "") {
     (!client && paid !== amount)
   )
     throw Error("Check the amount paid and choose a customer for credit.");
+  const payment = splitPayment(paid, options);
+  const redeemed = decimal(options.redeem || 0) / 100;
+  if (redeemed && (quote || !client || points(db, party) < redeemed))
+    throw Error("Check the customer’s available points.");
+  if (
+    client &&
+    client.limit != null &&
+    paid < amount &&
+    accounts(db)[party].balance + amount - paid > client.limit &&
+    options.override !== true
+  )
+    throw Error(
+      "Credit limit exceeded. Confirm the owner override to proceed.",
+    );
   if (client && due && paid < amount) client.due = due;
   const bill = 1 + db.entries.reduce((n, t) => Math.max(n, t.bill || 0), 0);
-  for (const line of lines) db.stock[line.key].qty -= line.qty;
+  for (const line of lines)
+    db.stock[line.key].qty = moveQuantity(
+      db.stock[line.key].qty,
+      line.qty,
+      true,
+    );
   addEntry(db, {
     name: client?.name || "Walk-in customer",
     note: "Bill #" + bill,
     bill,
     lines,
     party,
-    cash: paid,
+    ...payment,
+    ...(client?.earnRate ? { earnRate: client.earnRate } : {}),
+    ...(redeemed ? { redeemed } : {}),
     delta: amount - paid,
-    method: paid === amount ? "Cash" : paid ? "Split" : "Credit",
+    method: payment.funds
+      ? payment.cash || paid < amount
+        ? "Split"
+        : "Digital"
+      : paid === amount
+        ? "Cash"
+        : paid
+          ? "Split"
+          : "Credit",
   });
 }
