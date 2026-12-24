@@ -1,14 +1,9 @@
+import { operation } from "./operations.js";
+import { reads, resources, exportData } from "./resources.js";
 import { grant, issueOwner, ownerRead } from "./owner.js";
 import { access, random, digest, hex } from "./access.js";
 import { createShop } from "../public/js/commands.js";
-import {
-  execute,
-  insertShop,
-  Problem,
-  snapshot,
-  stale,
-  validate,
-} from "./store.js";
+import { insertShop, Problem, snapshot, stale, validate } from "./store.js";
 
 const utf8 = new TextEncoder();
 const lifetime = 7 * 86400;
@@ -183,10 +178,24 @@ export async function handle(request, db, ip, env = {}) {
     "X-Content-Type-Options": "nosniff",
     "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
   });
-  const reply = (data, status = 200) =>
-    Response.json(data, { status, headers });
+  const requestId = crypto.randomUUID();
+  headers.set("X-Request-ID", requestId);
+  const reply = (data, status = 200) => {
+    if (versioned) {
+      const ok = status < 400;
+      data = {
+        success: ok,
+        data: ok ? data.data : null,
+        message: ok ? "OK" : data.error,
+        meta: { requestId, ...data.meta },
+      };
+    }
+    return Response.json(data, { status, headers });
+  };
   const url = new URL(request.url),
     action = url.pathname.slice(5);
+  const versioned = action.startsWith("v1/"),
+    resource = action.slice(3);
   const local =
     url.protocol === "http:" &&
     ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
@@ -217,7 +226,19 @@ export async function handle(request, db, ip, env = {}) {
           "application/json")
     )
       throw new Problem(403, "Use the Sprint Katha website to submit changes.");
-    if (!write && (request.method !== "GET" || action !== "state"))
+    if (
+      versioned &&
+      !(
+        write ? ["commands", "backups", "exports", "draft-key"] : reads
+      ).includes(resource)
+    )
+      throw new Problem(404, "Resource not available.");
+    if (env.SK_PREVIEW_LOCK === "true" && write && action !== "providers")
+      throw new Problem(403, "Use guest mode on this preview.");
+    if (
+      !write &&
+      (request.method !== "GET" || (action !== "state" && !versioned))
+    )
       throw new Problem(405, "Method not available.");
     const token = request.headers
       .get("cookie")
@@ -229,6 +250,7 @@ export async function handle(request, db, ip, env = {}) {
       ? await grant(sql, env, url.origin, hash)
       : null;
     if (privileged) {
+      if (versioned) throw new Problem(403, "Use a business account.");
       if (!write)
         return reply({ user: null, owner: true, expires: privileged.expires });
       if (action === "logout") {
@@ -257,6 +279,28 @@ export async function handle(request, db, ip, env = {}) {
           Date.now(),
         ).first()
       : null;
+    if (versioned) {
+      if (!user) throw invalid();
+      const ctx = { db, sql, user, hash, requestId };
+      if (!write)
+        return reply(await resources(ctx, resource, url.searchParams));
+      if (url.search) throw new Problem(400, "Unexpected query parameters.");
+      const data = await body(request, resource === "commands" ? limit : 4096);
+      if (resource === "commands") {
+        const saved = await operation(
+          db,
+          sql,
+          user,
+          data,
+          request.headers.get("Idempotency-Key"),
+          requestId,
+          false,
+        );
+        headers.set("X-Request-ID", saved.requestId);
+        return reply({ data: saved, meta: { requestId: saved.requestId } });
+      }
+      return reply({ data: await exportData(ctx, resource, data) });
+    }
     if (!write) {
       if (!user) return reply({ user: null });
       const revision = Number(url.searchParams.get("revision") ?? -1);
@@ -290,7 +334,8 @@ export async function handle(request, db, ip, env = {}) {
     }
     if (action === "command") {
       if (!user) throw invalid();
-      return reply(await execute(db, sql, user, data));
+      const key = request.headers.get("Idempotency-Key");
+      return reply(await operation(db, sql, user, data, key, requestId, !key));
     }
     const issue = async (
       owner,

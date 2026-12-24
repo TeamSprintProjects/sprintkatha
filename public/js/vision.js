@@ -99,8 +99,31 @@ function documentImage(canvas) {
   const ctx = surface(canvas.width * scale, canvas.height * scale);
   const { width, height } = ctx.canvas;
   const paper = surface(width / 80, height / 80);
-  paper.imageSmoothingQuality = "high";
-  paper.drawImage(canvas, 0, 0, paper.canvas.width, paper.canvas.height);
+  // WebKit can use a single pixel instead of an area average on very
+  // large downscales. Sample each patch explicitly so text strokes do
+  // not become part of the shadow map and erase other letters.
+  const cols = paper.canvas.width,
+    rows = paper.canvas.height;
+  const input = canvas
+    .getContext("2d")
+    .getImageData(0, 0, canvas.width, canvas.height).data;
+  const patches = paper.createImageData(cols, rows);
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) {
+      let sum = 0;
+      for (let j = 0; j < 12; j++) {
+        const row = Math.floor(((y + (j + 0.5) / 12) * canvas.height) / rows);
+        for (let k = 0; k < 12; k++) {
+          const col = Math.floor(((x + (k + 0.5) / 12) * canvas.width) / cols);
+          sum += input[(row * canvas.width + col) * 4 + 1];
+        }
+      }
+      const index = (y * cols + x) * 4;
+      patches.data.fill(sum / 144, index, index + 3);
+      patches.data[index + 3] = 255;
+    }
+  }
+  paper.putImageData(patches, 0, 0);
   ctx.drawImage(paper.canvas, 0, 0, width, height);
   const bg = ctx.getImageData(0, 0, width, height).data;
   ctx.drawImage(canvas, 0, 0, width, height);

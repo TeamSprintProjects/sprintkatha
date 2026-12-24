@@ -1,3 +1,6 @@
+import { workspace, workspaceLinks } from "./workspace.js";
+import { outputDocument, printTools, permit } from "./documents.js";
+import * as queue from "./pending.js";
 import {
   customize,
   displaySettings,
@@ -104,6 +107,49 @@ let db,
   cart = {},
   billAccount = "",
   query = "";
+function fieldError(input, text) {
+  input.closest("details")?.setAttribute("open", "");
+  const form = input.form;
+  if (!form) return;
+  const label = input.closest("label") || input;
+  const id = "problem-" + Array.from(form.elements).indexOf(input);
+  let line = form.querySelector("#" + id);
+  if (!line) {
+    line = document.createElement("span");
+    line.id = id;
+    line.className = "field-error";
+    line.setAttribute("role", "alert");
+    label.after(line);
+  }
+  line.textContent = text;
+  input.setAttribute("aria-invalid", "true");
+  input.setAttribute("aria-describedby", id);
+  input.addEventListener(
+    "input",
+    () => {
+      line.remove();
+      input.removeAttribute("aria-invalid");
+      input.removeAttribute("aria-describedby");
+    },
+    { once: true },
+  );
+  input.focus();
+}
+modal.addEventListener(
+  "invalid",
+  (e) => {
+    e.preventDefault();
+    fieldError(
+      e.target,
+      tr(
+        e.target.validity.valueMissing
+          ? "This field is required."
+          : "Check this value.",
+      ),
+    );
+  },
+  true,
+);
 function message(text) {
   clearTimeout(timer);
   $("#toast").textContent = tr(text);
@@ -126,6 +172,7 @@ function lock(value) {
   else message("");
 }
 function signOut(reason) {
+  queue.forgetDrafts();
   sequence++;
   refreshAfterClose = false;
   modal.close();
@@ -155,13 +202,23 @@ async function update(action, data, notice = "", destination = "") {
       const result =
         action === "switch"
           ? await load(state.businesses[data.index].id)
-          : await request("command", {
-              user: state.user.id,
-              shop: db.id,
-              revision: db.revision,
-              action,
-              data,
-            });
+          : await queue.submit(
+              {
+                user: state.user.id,
+                shop: db.id,
+                revision: db.revision,
+                action,
+                data,
+              },
+              db,
+            );
+      if (!result) {
+        modal.close();
+        lock(false);
+        showSyncStatus();
+        message(tr("Pending confirmation"));
+        return;
+      }
       if (!result.user || result.user.id !== state.user.id) {
         lock(false);
         return signOut("Sign in again to continue.");
@@ -202,6 +259,13 @@ async function update(action, data, notice = "", destination = "") {
 }
 
 function showSyncStatus() {
+  const pending = $("#pending-status");
+  if (pending) {
+    pending.hidden = !queue.pendingCount();
+    pending.querySelector("span").textContent =
+      "1 · " + tr("Pending confirmation");
+    pending.querySelector("button").textContent = tr("Review");
+  }
   const box = $("#sync-status");
   if (!box) return;
   box.hidden = !syncIssue;
@@ -836,6 +900,7 @@ function otherPage() {
     heading(db, page) +
     '<div class="grid">' +
     displaySettings() +
+    card("Workspace", workspaceLinks()) +
     card(
       "Business",
       (db.name
@@ -975,7 +1040,9 @@ function render() {
     !state.temporary,
   );
   if (page === "home") renderHome($("#home-intro"));
+  void queue.prepareDrafts(state.user, db, showSyncStatus);
   showSyncStatus();
+  document.body.classList.toggle("hide-amounts", !!state.hidden);
   document.title =
     (page === "home"
       ? db.name || tr("Home")
@@ -1017,11 +1084,26 @@ setInterval(() => {
 }, 10000);
 
 function error(text) {
-  if (modal.open) {
-    $("#error").textContent = tr(text);
+  if (modal.open && $("#error")) {
+    const match = [
+      [/phone|mobile/i, "phone"],
+      [/cnic|national id/i, "cnic"],
+      [/quantity|stock|package/i, "qty"],
+      [/cost/i, "cost"],
+      [/barcode|product code/i, "barcode"],
+      [/date/i, "due"],
+      [/credit limit/i, "limit"],
+      [/password/i, "password"],
+      [/amount|price|balance|payment/i, "amount"],
+    ].find(([pattern]) => pattern.test(text));
+    const target = match && modal.querySelector('[name="' + match[1] + '"]');
+    if (target) fieldError(target, tr(text));
+    text = tr(text);
+    $("#error").textContent = text;
     $("#error").scrollIntoView({ block: "nearest" });
   } else message(text);
 }
+let opener;
 function show(name, body) {
   modal.innerHTML =
     title(name, tool("close", "x", "Close")) +
@@ -1029,9 +1111,15 @@ function show(name, body) {
     body +
     '<div id="error" role="alert"></div></div>';
   modal.querySelector("h2").id = "modalTitle";
-  if (!modal.open) modal.showModal();
+  printTools(modal, db);
+  if (!modal.open) {
+    opener = document.activeElement;
+    modal.showModal();
+  }
   modal.scrollTop = 0;
-  const first = modal.querySelector("input") || modal.querySelector("button");
+  const first =
+    modal.querySelector("input:not([type=hidden]):not([disabled])") ||
+    modal.querySelector("button");
   first.focus({ preventScroll: true });
 }
 const field = (label, name, attrs = "", value = "") =>
@@ -1564,7 +1652,7 @@ function billTotal() {
     if (payment.funds)
       $("#total").innerHTML +=
         pair("Cash portion", money(payment.cash)) +
-        pair(payment.wallet, money(payment.funds));
+        pair(payment.wallet, money(payment.funds), true);
     valid = total > 0;
   } catch (e) {
     $("#error").textContent = tr(e.message);
@@ -1606,8 +1694,8 @@ function details(i) {
       pair("Account", esc(t.name)) +
       pair("Payment", esc(tr(t.method))) +
       (t.category ? pair("Category", esc(tr(t.category))) : "") +
-      (t.wallet ? pair(t.wallet, money(t.funds, true)) : "") +
-      (t.toWallet ? pair(t.toWallet, money(-t.funds, true)) : "") +
+      (t.wallet ? pair(t.wallet, money(t.funds, true), true) : "") +
+      (t.toWallet ? pair(t.toWallet, money(-t.funds, true), true) : "") +
       (t.commission != null ? pair("Commission", money(t.commission)) : "") +
       (t.reference ? pair("Reference", esc(t.reference)) : "") +
       (t.documentDate ? pair("Document date", esc(t.documentDate)) : "") +
@@ -1845,11 +1933,20 @@ function remind(id) {
     $("#waReminder").href = "https://wa.me/" + number + "?text=" + body;
     if (number) $("#smsReminder").href = "sms:+" + number + "?body=" + body;
   };
+
   select.onchange = () => {
     message.value = notes[select.value];
     message.oninput();
   };
   select.onchange();
+  for (const el of modal.querySelectorAll("#waReminder,#smsReminder"))
+    el.addEventListener("click", (e) => {
+      if (
+        state.hidden ||
+        !confirm(tr("Share the message and recipient with the selected app?"))
+      )
+        e.preventDefault();
+    });
 }
 function report() {
   const today = dayKey(Date.now());
@@ -1892,31 +1989,45 @@ function report() {
           (rows.map(transaction).join("") ||
             empty("No entries in this period.")),
       );
-      $('[data-action="csv"]').onclick = () => {
+      $('[data-action="csv"]').onclick = async () => {
+        try {
+          await permit(state, db, "csv");
+        } catch (e) {
+          return error(e.message);
+        }
         if (state.hidden) return error("Show balances before exporting.");
         const cell = (x) =>
           '"' +
           String(x)
-            .replace(/^[=+@-]/, "'$&")
+            .replace(/^\s*[=+@-]/, "'$&")
             .replaceAll('"', '""') +
           '"';
         const records = rows.map((t) =>
           [
             dayKey(t.time),
-            timeOf(t.time),
+            cell(timeOf(t.time)),
             cell(t.name),
-            cell(t.note),
+            cell(entryLabel(t)),
             cell(t.description || ""),
-            cell(t.method),
+            cell(tr(t.method || "")),
             (t.cash / 100).toFixed(2),
             (t.delta / 100).toFixed(2),
           ].join(","),
         );
         download(
-          "Date,Time,Account,Entry,Note,Method,Cash " +
-            currencyCode() +
-            ",Khata change " +
-            currencyCode() +
+          "\uFEFF" +
+            [
+              "Date",
+              "Time",
+              "Account",
+              "Entry",
+              "Note",
+              "Method",
+              "Cash",
+              "Khata change",
+            ]
+              .map((k, i) => cell(tr(k) + (i >= 6 ? " " + currencyCode() : "")))
+              .join(",") +
             "\r\n" +
             records.join("\r\n"),
           "text/csv",
@@ -2249,7 +2360,112 @@ async function route(action) {
     modal.close();
     return navigate(a);
   }
+  if (
+    state.hidden &&
+    [
+      "new-plan",
+      "party-edit",
+      "staff-edit",
+      "product",
+      "variant",
+      "bill",
+      "payroll",
+      "order",
+      "quote",
+      "return",
+      "scan",
+      "share-card",
+      "copy-reminder",
+      "save-print",
+      "print",
+      "remind",
+      "import",
+      "export",
+    ].includes(a)
+  )
+    return error(tr("Show balances to continue."));
   switch (a) {
+    case "privacy-policy":
+    case "activity":
+    case "recovery":
+    case "consolidated":
+      return workspace(a, i || 0, { state, db, modal, show });
+    case "pending": {
+      if (!state.user)
+        return show(
+          tr("Sync & recovery"),
+          empty("Sign in to sync your records.") + go("welcome", "Sign in"),
+        );
+      const draft = queue.pendingInfo();
+      const status = queue.status();
+      return show(
+        tr("Sync & recovery"),
+        draft
+          ? pair("Business", esc(db.name)) +
+              pair("Action", esc(tr(draft.action))) +
+              pair("Revision", draft.revision + " / " + db.revision) +
+              (draft.data.amount
+                ? pair(
+                    "Amount",
+                    state.hidden
+                      ? "••••"
+                      : esc(draft.data.amount) + " " + currencyCode(),
+                  )
+                : "") +
+              "<p>" +
+              tr(
+                "Retry sends this change with its original key. Discarding only removes the draft from this device.",
+              ) +
+              "</p>" +
+              btn("replay", "Retry now", "primary") +
+              btn("discard", "Discard draft", "secondary")
+          : "<p>" +
+              tr(
+                status === "ready"
+                  ? "No pending changes."
+                  : status === "opening"
+                    ? "Checking…"
+                    : "Offline drafts unavailable. Reconnect and allow browser storage.",
+              ) +
+              "</p>" +
+              btn("sync", "Retry now", "secondary"),
+      );
+    }
+    case "replay":
+    case "discard": {
+      if (
+        a === "discard" &&
+        !confirm(
+          tr("Remove this local draft? This cannot undo a confirmed entry."),
+        )
+      )
+        return;
+      sequence++;
+      lock(true);
+      try {
+        const result = await queue.resolveDraft(a === "discard");
+        if (result) {
+          state = connected(result);
+          setSyncIssue(null);
+          channel?.postMessage("refresh");
+        }
+        modal.close();
+        render();
+        lock(false);
+        message(tr(result ? "Change confirmed" : "Local draft removed"));
+        if (!result) void sync();
+      } catch (e) {
+        lock(false);
+        error(
+          e.status === 409
+            ? tr(
+                "Conflict. Check the latest records and discard this draft before entering a corrected change.",
+              )
+            : e.message,
+        );
+      }
+      return;
+    }
     case "language":
       changeLanguage(b);
       root.replaceChildren();
@@ -2539,8 +2755,13 @@ async function route(action) {
     case "statement":
       return statement(i);
     case "print":
-      if (state.hidden) return error("Show balances before printing.");
-      return window.print();
+    case "save-print":
+      try {
+        await outputDocument(state, db, modal, a === "save-print");
+      } catch (e) {
+        error(e.message);
+      }
+      return;
     case "report":
       return report();
     case "remind":
@@ -2629,7 +2850,15 @@ async function route(action) {
     }
   }
 }
-function exportRecords(shop) {
+async function exportRecords(shop) {
+  if (state.user) {
+    try {
+      const backup = await permit(state, shop, "json");
+      return download(JSON.stringify(backup), "application/json", "json");
+    } catch (e) {
+      return error(e.message);
+    }
+  }
   const { id, revision, ...business } = shop;
   download(
     JSON.stringify({
@@ -2645,13 +2874,18 @@ function exportRecords(shop) {
 document.addEventListener("click", (e) => {
   const button = e.target.closest("button[data-action]");
   if (busy || root.hidden) return;
-  if (button?.dataset.action === "sync") return sync();
+  if (button?.dataset.action === "sync" && state) {
+    if (modal.open) modal.close();
+    void queue.prepareDrafts(state.user, db, showSyncStatus);
+    return sync();
+  }
   if (button?.dataset.action === "retry") return start();
   if (button?.dataset.action === "guest") {
     state = guest();
     return render();
   }
-  if (button && state) return route(button.dataset.action);
+  if (button && state)
+    return route(button.dataset.action).catch((e) => error(e.message));
   if (e.target === modal) {
     const r = modal.getBoundingClientRect();
     if (
@@ -2684,6 +2918,10 @@ document.addEventListener("keydown", (e) => {
 modal.addEventListener("close", () => {
   if (!modal.open) {
     modal.innerHTML = "";
+    if (opener?.isConnected && !opener.closest("[hidden]"))
+      opener.focus({ preventScroll: true });
+    else root.querySelector("#main")?.focus({ preventScroll: true });
+    opener = null;
     if (refreshAfterClose || syncIssue) {
       refreshAfterClose = false;
       void sync();

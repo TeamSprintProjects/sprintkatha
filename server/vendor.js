@@ -32,3 +32,40 @@ await build({
   outfile: "public/vendor/firebase.js",
   legalComments: "eof",
 });
+
+// Fingerprint only published code, artwork and local OCR assets. Never add
+// local data, Functions routes, source maps or runtime responses here.
+const { readFileSync, readdirSync, writeFileSync } = await import("node:fs");
+const { createHash } = await import("node:crypto");
+const worker = readFileSync("server/offline-worker.js", "utf8");
+const version = createHash("sha256").update(worker);
+const shellAssets = [
+  "/",
+  ...["", "js/", "assets/", "vendor/"].flatMap((dir) =>
+    readdirSync("public/" + dir)
+      .filter(
+        (f) =>
+          f !== "sw.js" &&
+          (dir !== "vendor/" ||
+            Object.hasOwn(files, f) ||
+            f === "firebase.js") &&
+          /^[\w.-]+\.(?:woff2|js|css|png|webp|jpeg|wasm|gz|svg|webmanifest)$/.test(
+            f,
+          ),
+      )
+      .map((f) => "/" + dir + f),
+  ),
+].sort();
+for (const path of shellAssets)
+  version
+    .update(path)
+    .update(readFileSync(path === "/" ? "public/index.html" : "public" + path));
+writeFileSync(
+  "public/sw.js",
+  "const VERSION='sk-shell-" +
+    version.digest("hex").slice(0, 16) +
+    "', ASSETS=" +
+    JSON.stringify(shellAssets) +
+    ";\n" +
+    worker,
+);

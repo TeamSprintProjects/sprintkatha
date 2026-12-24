@@ -1,3 +1,4 @@
+import { links as workspaceLinks } from "./workspace.js";
 import { tr } from "./language.js";
 import {
   actions,
@@ -165,6 +166,7 @@ export function moreMenu() {
     links([...mainMenu, ["calc", "Calculator", "calculator"]]) +
     '<div class="more-sections">' +
     links(footerMenu) +
+    links(workspaceLinks) +
     "</div></div>"
   );
 }

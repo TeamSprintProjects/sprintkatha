@@ -1,0 +1,228 @@
+body {
+  font-variant-numeric: tabular-nums;
+}
+:where(
+  button,
+  a,
+  summary,
+  input:not([type="checkbox"], [type="radio"]),
+  select,
+  textarea,
+  [role="button"]
+):focus-visible {
+  outline: 3px solid var(--primary);
+  outline-offset: 2px;
+}
+@media screen {
+  body
+    :is(
+      button:not(.quantity button),
+      .tool,
+      .link,
+      .tag,
+      summary,
+      select,
+      textarea,
+      input:not(
+        [type="checkbox"],
+        [type="radio"],
+        [type="hidden"],
+        [type="file"]
+      ),
+      a[href]
+    ) {
+    min-height: 44px;
+  }
+  body :is(button, .tool, a[href], summary) {
+    min-width: 44px;
+  }
+  body .quantity button {
+    min-height: 44px;
+  }
+  body :is(.quantity, .quantity button) {
+    height: auto;
+  }
+  body
+    :is(
+      .home-choice,
+      .languages button,
+      .home-tabs button,
+      .auth-links a,
+      .settings-links a,
+      .inner .link,
+      .welcome-footer a
+    ) {
+    min-height: 44px;
+    display: inline-flex;
+    align-items: center;
+  }
+  body .home-choice {
+    display: grid;
+  }
+  .tools:has(button) {
+    flex-wrap: wrap;
+  }
+  .inner :is(select, input, textarea) {
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  #print-sheet {
+    position: fixed;
+    inset-inline-start: -200vw;
+    top: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+}
+:where(
+  .money,
+  .amount,
+  .pair strong,
+  .counts strong,
+  bdi,
+  .receipt-reference,
+  .quantity,
+  input[type="tel"],
+  input[type="date"],
+  input[inputmode="decimal"],
+  input[inputmode="numeric"],
+  input[name="barcode"],
+  input[name="sku"]
+) {
+  unicode-bidi: isolate;
+  direction: ltr;
+  font-variant-numeric: tabular-nums;
+}
+.pair strong,
+.who,
+.receipt-items li span {
+  unicode-bidi: plaintext;
+  overflow-wrap: anywhere;
+}
+.doc-heading,
+#pending-status:not([hidden]),
+.paper-tools {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  justify-content: space-between;
+  border-block-end: 1px solid var(--border);
+  padding-block: 12px;
+  margin-block-end: 12px;
+}
+.doc-heading img {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  border-radius: 10px;
+}
+.doc-heading div {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.doc-heading p {
+  margin: 0;
+  font-size: 13px;
+  color: var(--muted);
+}
+#pending-status:not([hidden]) {
+  padding: 10px 16px;
+  background: var(--tint);
+  border-radius: 14px;
+}
+#pending-status button {
+  padding-inline: 12px;
+  border-radius: 10px;
+  color: var(--primary);
+  background: var(--surface);
+}
+.paper-tools label {
+  flex: 1;
+}
+.workspace-links {
+  display: flex;
+  gap: 4px 14px;
+  flex-wrap: wrap;
+}
+.workspace-links .link {
+  display: flex;
+  align-items: center;
+  text-align: start;
+  gap: 6px;
+}
+.field-error {
+  display: block;
+  font-size: 0.875rem;
+  color: var(--bad);
+  line-height: 1.55;
+  margin-block: 4px 8px;
+}
+[aria-invalid="true"] {
+  outline: 2px solid var(--bad);
+}
+@media print {
+  body > :not(#print-sheet),
+  body.hide-amounts #print-sheet,
+  dialog[open] {
+    display: none !important;
+  }
+  body,
+  html,
+  body:has(dialog[open]) {
+    display: block !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    overflow: visible !important;
+    height: auto !important;
+    min-height: 0 !important;
+    background: white !important;
+  }
+  body:has(dialog[open]) #print-sheet {
+    visibility: visible;
+    position: static;
+  }
+}
+
+/* Keep all five mobile header actions reachable in one row. */
+@media screen and (max-width: 435px) {
+  .shell > header {
+    padding-inline: 12px 6px;
+    gap: 2px;
+  }
+  .shell > header .tools {
+    flex: none;
+    flex-wrap: nowrap;
+    gap: 0;
+  }
+  .shell > header .tools .tool,
+  .shell > header .switch {
+    inline-size: 44px;
+    flex: 0 0 44px;
+  }
+  .shell > header .brand {
+    white-space: normal;
+    inline-size: 72px;
+    font-size: 15px;
+    line-height: 1.08;
+    text-align: start;
+    direction: ltr;
+    gap: 5px;
+    letter-spacing: -0.4px;
+  }
+  .shell > header .brand img {
+    width: 21px;
+    height: 28px;
+    flex: none;
+  }
+}
+@media screen and (max-width: 357px) {
+  .shell > header {
+    padding-inline: 3px;
+    gap: 0;
+  }
+  .shell > header .brand {
+    font-size: 0;
+    inline-size: 44px;
+    gap: 0;
+  }
+}

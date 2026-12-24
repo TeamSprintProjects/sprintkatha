@@ -1,3 +1,4 @@
+import { links as workspaceLinks } from "./workspace.js";
 import { actions, btn, icon, menu, row, tile, title } from "./ui.js";
 import { directory } from "./extras.js";
 import { language, languages, tr } from "./language.js";
@@ -33,6 +34,12 @@ const shortcuts = [
       colors[i % colors.length],
       id === "installments" ? "installments.svg" : null,
     ]),
+  ...workspaceLinks.map(([id, label, symbol], i) => [
+    id,
+    label,
+    symbol,
+    colors[i % colors.length],
+  ]),
   ...directory.map(([key, name, symbol, , color]) => [
     "preview:" + key,
     name,
@@ -120,6 +127,7 @@ export function renderHome(container) {
             icon("arrow-up-right", 17) +
             "<span>" +
             tr(label) +
+            (id.startsWith("preview:") ? " · " + tr("Design preview") : "") +
             "</span>",
           "shortcut " + color,
         ),

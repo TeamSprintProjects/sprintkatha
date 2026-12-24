@@ -57,7 +57,7 @@ export function preference(name, value) {
 const repeatable = new Set(["state", "providers", "access-info"]);
 const wait = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-async function send(endpoint, data, timeout) {
+async function send(endpoint, data, timeout, key) {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeout);
   let response, result;
@@ -67,7 +67,12 @@ async function send(endpoint, data, timeout) {
       cache: "no-store",
       credentials: "same-origin",
       signal: controller.signal,
-      headers: data ? { "Content-Type": "application/json" } : {},
+      headers: data
+        ? {
+            "Content-Type": "application/json",
+            ...(key ? { "Idempotency-Key": key } : {}),
+          }
+        : {},
       body: data ? JSON.stringify(data) : undefined,
     });
     result = await response.json();
@@ -92,7 +97,9 @@ async function send(endpoint, data, timeout) {
   }
   if (!response.ok)
     throw Object.assign(
-      new Error(result.error || "Could not complete the request."),
+      new Error(
+        result.error || result.message || "Could not complete the request.",
+      ),
       {
         status: response.status,
         temporary:
@@ -103,15 +110,19 @@ async function send(endpoint, data, timeout) {
   return result;
 }
 
-export async function request(endpoint, data, timeout = 20000) {
+export async function request(endpoint, data, timeout = 20000, key) {
   const action = endpoint.split("?")[0];
   const read = repeatable.has(action) && (action !== "state" || !data);
   const started = Date.now();
   for (let attempt = 0; ; attempt++) {
     try {
-      return await send(endpoint, data, timeout);
+      return await send(endpoint, data, timeout, key);
     } catch (error) {
-      if (action === "command" && error.temporary && error.status !== 429) {
+      if (
+        (action === "command" || endpoint === "v1/commands") &&
+        error.temporary &&
+        error.status !== 429
+      ) {
         error.uncertain = true;
         error.message =
           "Save not confirmed. Check your records before entering this change again.";

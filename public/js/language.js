@@ -23,7 +23,13 @@ export function changeLanguage(value) {
 
 // Translate interface copy at the point of display. Ledger values stay unchanged.
 export function tr(label) {
-  if (language === "en" || !Object.hasOwn(labels, label)) return label;
+  if (language === "en" || typeof label !== "string") return label;
+  const numbered =
+    /^(Bill|Quote|Purchase order|Reverse entry|Return · Bill|Entry) (#\d+)$/.exec(
+      label,
+    );
+  if (numbered) return tr(numbered[1]) + " \u2066" + numbered[2] + "\u2069";
+  if (!Object.hasOwn(labels, label)) return label;
   return labels[label][language === "ur" ? 0 : 1];
 }
 

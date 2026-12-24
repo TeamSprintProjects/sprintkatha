@@ -100,18 +100,21 @@ In **Business setup**, choose a business type. **Inventory → Add stock** opens
 
 Use a separate D1 database for preview deployments. Keep production data out of pull request previews.
 
-1. In Cloudflare, create the database and apply [the base schema](migrations/0001_counter.sql), [access and profiles](migrations/0002_access.sql) and [owner sessions and audit logs](migrations/0003_owner.sql) in the D1 console. Alternatively, with an authenticated Wrangler CLI, run the following commands for a database named `sprint-katha`.
+1. In Cloudflare, create the database and apply [the base schema](migrations/0001_counter.sql), [access and profiles](migrations/0002_access.sql) [owner sessions and audit logs](migrations/0003_owner.sql) and [sync receipts and export history](migrations/0004_sync.sql) in the D1 console. Alternatively, with an authenticated Wrangler CLI, run the following commands for a database named `sprint-katha`.
 
    ```sh
    npx wrangler@4 d1 create sprint-katha
    npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0001_counter.sql
    npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0002_access.sql
    npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0003_owner.sql
+   npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0004_sync.sql
    ```
 
 2. Connect the repository to Pages with the project root at the repository root, production branch `main`, framework preset **None**, build command `npm run build` and output directory `public` and production variable `NODE_VERSION=24`. Pages compiles `functions/api/[[path]].js` separately. Use a recent compatibility date (tested with 2026-01-01).
 3. In Pages settings, bind the D1 database as **DB** for each environment. Set the provider secrets above and redeploy. Use HTTPS. A missing binding returns HTTP 503 on `/api/state`. A signed-out request with the binding present returns `{"user":null}`.
 4. Test signup, sign-in from another browser, a split sale, a reversal, export and restore before entering live data. Check your Workers CPU and D1 limits against expected traffic and book sizes. Local passwords on installations without Firebase use PBKDF2-SHA-256 with 600,000 iterations. The app loads one business’s entire ledger when it changes, so benchmark large books before deployment.
+
+See the [flow audit](docs/flow-audit.md), [API and release guide](docs/release.md) and [provider setup](docs/providers.md) before deploying. Keep preview on its own DB with `SK_PREVIEW_LOCK=true`. Local browser checks must use disposable data and no production credentials.
 
 ## Implementation
 

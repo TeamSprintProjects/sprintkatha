@@ -174,6 +174,7 @@ function shell(db) {
  <div class="tools">${themeButton()}${tool("calc", "calculator", "Calculator")}${tool("hide", "eye", "Hide balances")}${tool("alerts", "bell", "Notifications")}${tool("search", "search", "Search", "mobile")}</div>
  </header>
  <main id="main" tabindex="-1"><p class="warning" hidden>${tr("Storage unavailable. Changes will be lost when this tab closes.")}</p>
+  <div id="pending-status" role="status" hidden><span></span>${btn("pending", "Review")}</div>
   <div id="sync-status" role="status" hidden><span></span>${btn("sync", "Retry now")}</div>
   <div id="home-intro" hidden>${heading(db, "home")}${quickLinks()}</div>
   <div id="page-content"></div></main></div>
@@ -229,6 +230,13 @@ export function renderLayout(root, content, page, db, hidden, unread, canSave) {
     .classList.toggle("unread", unread);
   root.querySelector("main .warning").hidden = canSave;
   const intro = root.querySelector("#home-intro");
+  // Retire inactive controls when navigating away. A delayed tap on a
+  // hidden Home shortcut must not activate it on another page.
+  if (page !== "home" && !intro.hidden) {
+    const grid = intro.querySelector(".links");
+    grid.replaceChildren();
+    delete grid.dataset.links;
+  }
   intro.hidden = page !== "home";
   if (!intro.hidden) {
     intro.querySelector("h1").textContent = db.name || tr("Home");

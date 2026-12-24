@@ -25,13 +25,13 @@ export const pick = (label, name, list, current) =>
   '">' +
   list
     .map(
-      (v) =>
+      (v, i) =>
         '<option value="' +
         esc(v) +
         '" ' +
         (current === v ? "selected" : "") +
         ">" +
-        esc(tr(v)) +
+        esc((name === "account" && i) || name === "language" ? v : tr(v)) +
         "</option>",
     )
     .join("") +
@@ -45,7 +45,11 @@ export function freeChoice(field, label, name, values, value = "") {
     [...new Set(values)]
       .map(
         (v) =>
-          '<option value="' + esc(v) + '" label="' + esc(tr(v)) + '"></option>',
+          '<option value="' +
+          esc(v) +
+          '" label="' +
+          esc(["wallet", "from", "to"].includes(name) ? v : tr(v)) +
+          '"></option>',
       )
       .join("") +
     "</datalist>"
@@ -174,7 +178,7 @@ export function bookScreens({
     const m = walletBalance(db);
     show(
       tr("Cash, banks & wallets"),
-      [...m].map(([k, v]) => pair(k, money(v))).join("") +
+      [...m].map(([k, v]) => pair(k, money(v), true)).join("") +
         pair(
           "Combined funds",
           money([...m.values()].reduce((n, v) => n + v, 0)),
@@ -474,12 +478,12 @@ export function bookScreens({
         `<h3>${tr("Top products by revenue")}</h3>` +
         top
           .map(([key, value]) =>
-            pair(productTitle(db.stock[key]), money(value)),
+            pair(productTitle(db.stock[key]), money(value), true),
           )
           .join("") +
         `<h3>${tr("Other outflows")}</h3>` +
         [...a.expenses]
-          .map(([key, value]) => pair(key, money(value)))
+          .map(([key, value]) => pair(key, money(value), true))
           .join("") +
         `<h3>${tr("Aging by account due date")}</h3><p>${tr("Receivable / payable. Accounts without due dates are excluded.")}</p>` +
         ["0–7", "8–30", "31–60", "61–90", "91+"]
@@ -495,7 +499,7 @@ export function bookScreens({
           .filter((p) => p.balance)
           .sort((a, b) => b.balance - a.balance)
           .slice(0, 10)
-          .map((p) => pair(p.name, money(p.balance)))
+          .map((p) => pair(p.name, money(p.balance), true))
           .join("") +
         go("print", "Print / Save PDF"),
     );

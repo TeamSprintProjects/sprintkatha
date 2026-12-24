@@ -1,3 +1,6 @@
+import { invoiceTotal } from "./books.js";
+import { lineTotal } from "./pricing.js";
+import { productTitle } from "./units.js";
 import { entryLabel, tr } from "./language.js";
 import { request } from "./session.js";
 import { esc, icon, themeButton, fmt } from "./ui.js";
@@ -60,13 +63,13 @@ function record({ item, position }, money) {
       item.barcode ||
       tr("No.") + " " + (position + 1);
   const value = item.bill
-    ? money(item.cash + item.delta)
+    ? money(invoiceTotal(item))
     : item.qty != null
       ? count(item.qty) + " × " + money(item.price)
       : item.balance != null
         ? money(item.balance)
         : item.time
-          ? money(item.cash || item.delta)
+          ? money(item.cash || item.funds || item.delta)
           : "";
   const fields = Object.entries(item)
     .map(([key, v]) => {
@@ -90,8 +93,8 @@ function record({ item, position }, money) {
   const lines = (item.lines || [])
     .map((l) =>
       field(
-        l.name,
-        count(l.qty) + " × " + money(l.price) + " = " + money(l.qty * l.price),
+        productTitle(l),
+        count(l.qty) + " × " + money(l.price) + " = " + money(lineTotal(l)),
       ),
     )
     .join("");

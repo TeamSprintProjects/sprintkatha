@@ -119,7 +119,7 @@ export async function snapshot(db, sql, user, id, revision) {
   return { ...result, shop };
 }
 
-export async function execute(db, sql, user, input) {
+export async function execute(db, sql, user, input, record) {
   const { action, data, revision } = input;
   const creating = action === "create" || action === "import";
   const id = creating ? crypto.randomUUID() : input.shop;
@@ -129,7 +129,14 @@ export async function execute(db, sql, user, input) {
     const shop = validate(() =>
       action === "create" ? createShop(data) : restore(data.file, data.name),
     );
-    await db.batch(insertShop(sql, user.id, id, shop));
+    await db.batch([
+      ...insertShop(sql, user.id, id, shop),
+      record(
+        id,
+        0,
+        shop.stock.map((p, index) => ({ index, before: 0, after: p.qty })),
+      ),
+    ]);
     return snapshot(db, sql, user, id, -1);
   }
   const result = await snapshot(db, sql, user, id, -1),
@@ -187,6 +194,11 @@ export async function execute(db, sql, user, input) {
         JSON.stringify(shop.profile),
       ),
     );
+  const moves = shop.stock.flatMap((p, index) => {
+    const old = before.stock[index] ? JSON.parse(before.stock[index]).qty : 0;
+    return p.qty === old ? [] : [{ index, before: old, after: p.qty }];
+  });
+  writes.push(record(id, revision + 1, moves));
   await db.batch(writes);
   shop.revision++;
   Object.assign(

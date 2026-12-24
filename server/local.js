@@ -10,7 +10,7 @@ export function openStore(file = ":memory:") {
   db.exec(
     "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;",
   );
-  for (const file of ["0001_counter", "0002_access", "0003_owner"])
+  for (const file of ["0001_counter", "0002_access", "0003_owner", "0004_sync"])
     db.exec(
       readFileSync(
         new URL(`../migrations/${file}.sql`, import.meta.url),
@@ -42,6 +42,8 @@ export function openStore(file = ":memory:") {
   };
 }
 const types = {
+  webmanifest: "application/manifest+json",
+  png: "image/png",
   jpeg: "image/jpeg",
   webp: "image/webp",
   wasm: "application/wasm",

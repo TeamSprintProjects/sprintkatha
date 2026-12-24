@@ -45,6 +45,7 @@ export function voiceEntry({
 }) {
   const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
   const permitted =
+    window.isSecureContext &&
     (!document.permissionsPolicy?.allowsFeature ||
       document.permissionsPolicy.allowsFeature("microphone")) &&
     (!document.featurePolicy?.allowsFeature ||
@@ -86,6 +87,10 @@ export function voiceEntry({
   const modal = document.querySelector("#modal");
   button.onclick = (e) => {
     e.stopPropagation();
+    if (
+      !confirm(tr("Your browser may process speech online. Start recording?"))
+    )
+      return;
     const recognizer = new Speech();
     recognizer.lang = modal.querySelector("select").value;
     const stop = () => recognizer.abort();

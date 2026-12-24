@@ -1,0 +1,14 @@
+{
+  "name": "Sprint Katha",
+  "short_name": "Sprint Katha",
+  "id": "/",
+  "start_url": "/#home",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#101119",
+  "theme_color": "#101119",
+  "icons": [
+    { "src": "/assets/app192.png", "type": "image/png", "sizes": "192x192" },
+    { "src": "/assets/app512.png", "type": "image/png", "sizes": "512x512" }
+  ]
+}

@@ -8,3 +8,4 @@ node_modules/
 *.sqlite*
 !.env.example
 public/vendor/
+public/sw.js

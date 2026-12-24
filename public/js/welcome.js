@@ -122,6 +122,11 @@ const info = {
         "Fonts and artwork load from this site. Firebase sign-in can load Google authentication and reCAPTCHA resources. It uses no advertising or analytics cookies. The hosting provider may process routine request information such as your IP address and browser type.",
       ],
       [
+        "folder-lock",
+        "Offline drafts & history",
+        "Public app files are cached here. If you agree, this device keeps one encrypted draft per account and business until retried successfully or discarded. Sign in online to unlock it. Clearing site data loses drafts. The server holds the key and records changes and export requests.",
+      ],
+      [
         "download",
         "Your controls",
         "Use Settings to export the current business. Keep exported files private. To remove all businesses and preferences from this browser, clear this site’s data in your browser settings. This does not remove downloaded files.",

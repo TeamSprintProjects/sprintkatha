@@ -38,7 +38,33 @@
     <link rel="stylesheet" href="./extras.css" />
     <link rel="stylesheet" href="./owner.css" />
     <link rel="stylesheet" href="./personalize.css" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/assets/app192.png" />
+    <link rel="stylesheet" href="./workspace.css" />
+    <script type="module" src="./js/install.js"></script>
     <script type="module" src="./js/welcome.js"></script>
+  <style id="print-style">
+#print-sheet,#print-sheet * {box-sizing:border-box;line-height:1.5;color:#16182b;background:white;box-shadow:none;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+#print-sheet {width:100%;max-width:186mm;font:11pt LedgerArabic,Arial,sans-serif;margin:auto}
+#print-sheet h1{font-size:1.35em;border-block-end:2px solid #6042cd;padding-block-end:3mm}
+#print-sheet :is(h3,p,ul,figure){margin:0;padding:0}
+#print-sheet .doc-heading,#print-sheet .pair,#print-sheet .row,#print-sheet li,#print-sheet footer{display:flex;align-items:center;justify-content:space-between;gap:2mm;padding-block:2mm;break-inside:avoid;border-block-end:1px solid #ddd}
+#print-sheet .doc-heading strong{font-size:1.2em;color:#543ac1}
+#print-sheet .doc-heading img{width:14mm;height:14mm;object-fit:contain}
+#print-sheet .doc-heading div{flex:1}
+#print-sheet small{display:block;font-size:.9em}
+#print-sheet footer{margin-block-start:10mm;font-size:.85em}
+#print-sheet footer span{border-block-start:1px solid;padding-block-start:1mm}
+#print-sheet .statement{break-inside:avoid;padding-block:2mm}
+#print-sheet .pair strong,#print-sheet bdi{unicode-bidi:plaintext}
+#print-sheet.paper-58,#print-sheet.paper-80{padding:2.5mm;font-size:9pt}
+#print-sheet.paper-58{width:58mm}
+#print-sheet.paper-80{width:80mm}
+#print-sheet.labels{display:block;font-size:9pt}
+#print-sheet.labels figure{display:inline-flex;flex-direction:column;align-items:center;justify-content:center;vertical-align:top;text-align:center;width:33.33%;padding:2mm;min-height:36mm;border:1px dashed #bbb;break-inside:avoid}
+#print-sheet.labels:not(.paper-a4) figure{width:100%}
+#print-sheet.labels figure img{width:24mm;height:24mm;image-rendering:pixelated}
+</style>
   </head>
   <body>
     <noscript

@@ -282,13 +282,18 @@ export async function mountSetup(host, brand) {
         },
       };
       if (live.user) {
-        await request("command", {
-          user: live.user.id,
-          shop: current.id,
-          revision: current.revision,
-          action: "profile",
-          data,
-        });
+        await request(
+          "v1/commands",
+          {
+            user: live.user.id,
+            shop: current.id,
+            revision: current.revision,
+            action: "profile",
+            data,
+          },
+          20000,
+          crypto.randomUUID(),
+        );
       } else {
         if (local.temporary) throw Error("Allow browser storage first.");
         const latest = guest();
