@@ -1,0 +1,287 @@
+import { createShop } from "../public/js/commands.js";
+import {
+  execute,
+  insertShop,
+  Problem,
+  snapshot,
+  stale,
+  validate,
+} from "./store.js";
+
+const utf8 = new TextEncoder();
+const hex = (bytes) =>
+  Array.from(new Uint8Array(bytes), (x) =>
+    x.toString(16).padStart(2, "0"),
+  ).join("");
+const random = () => hex(crypto.getRandomValues(new Uint8Array(32)));
+const digest = async (text) =>
+  hex(await crypto.subtle.digest("SHA-256", utf8.encode(text)));
+const lifetime = 7 * 86400;
+const invalid = () => new Problem(401, "Sign in again to access your records.");
+export const limit = 1500000;
+async function passwordHash(
+  password,
+  salt = crypto.randomUUID(),
+  iterations = 600000,
+) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    utf8.encode(password),
+    "PBKDF2",
+    false,
+    ["deriveBits"],
+  );
+  const bits = await crypto.subtle.deriveBits(
+    { name: "PBKDF2", salt: utf8.encode(salt), hash: "SHA-256", iterations },
+    key,
+    256,
+  );
+  return [iterations, salt, hex(bits)].join(":");
+}
+async function matches(password, hash) {
+  const [rounds, salt] = hash.split(":");
+  const actual = await passwordHash(password, salt, Number(rounds));
+  let diff = 0;
+  for (let i = 0; i < actual.length; i++)
+    diff |= actual.charCodeAt(i) ^ hash.charCodeAt(i);
+  return diff === 0 && actual.length === hash.length;
+}
+async function rateLimit(db, sql, ip, email) {
+  const now = Date.now(),
+    expiry = now + 900000;
+  const bucket = async (value) =>
+    sql(
+      `INSERT INTO attempts VALUES(?,1,?)
+    ON CONFLICT(bucket) DO UPDATE SET hits=hits+1 RETURNING hits`,
+      await digest(value),
+      expiry,
+    );
+  const [, , address, account] = await db.batch([
+    sql("DELETE FROM attempts WHERE expires<=?", now),
+    sql("DELETE FROM sessions WHERE expires<=?", now),
+    await bucket("ip:" + ip),
+    await bucket("email:" + email),
+  ]);
+  if (address.results[0].hits > 60 || account.results[0].hits > 15)
+    throw new Problem(429, "Too many attempts. Try again in 15 minutes.");
+}
+function credentials(data) {
+  const email =
+    typeof data.email === "string" ? data.email.trim().toLowerCase() : "";
+  if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))
+    throw new Problem(400, "Enter a valid email address.");
+  if (
+    typeof data.password !== "string" ||
+    data.password.length < 12 ||
+    data.password.length > 128
+  )
+    throw new Problem(400, "Use a password with 12 to 128 characters.");
+  return email;
+}
+async function auth(db, sql, ip, action, data, session) {
+  const email = credentials(data);
+  await rateLimit(db, sql, ip, email);
+  let user = await sql("SELECT * FROM owners WHERE email=?", email).first();
+  const writes = [];
+  let recovery;
+  if (action === "signup") {
+    const shop = validate(() => createShop(data));
+    if (user)
+      throw new Problem(
+        409,
+        "This email is already registered. Try signing in.",
+      );
+    user = { id: crypto.randomUUID(), email, generation: 1 };
+    recovery = random();
+    writes.push(
+      sql(
+        "INSERT INTO owners(id,email,password,recovery) VALUES(?,?,?,?)",
+        user.id,
+        email,
+        await passwordHash(data.password),
+        await digest(recovery),
+      ),
+      ...insertShop(sql, user.id, crypto.randomUUID(), shop),
+    );
+  } else if (action === "login") {
+    const valid = await matches(
+      data.password,
+      user?.password || "600000:unknown:" + "0".repeat(64),
+    );
+    if (!user || !valid) throw new Problem(401, "Incorrect email or password.");
+  } else {
+    if (action === "reset") {
+      if (
+        !user ||
+        typeof data.code !== "string" ||
+        (await digest(data.code.trim())) !== user.recovery
+      )
+        throw new Problem(400, "Check your email and recovery code.");
+    } else if (
+      !user ||
+      session?.id !== user.id ||
+      typeof data.current !== "string" ||
+      !(await matches(data.current, user.password))
+    ) {
+      throw new Problem(400, "Check your current password.");
+    }
+    recovery = random();
+    writes.push(
+      sql(
+        `UPDATE owners SET password=?,recovery=?,
+      generation=CASE WHEN generation=? THEN generation+1 ELSE 0 END WHERE id=?`,
+        await passwordHash(data.password),
+        await digest(recovery),
+        user.generation,
+        user.id,
+      ),
+      sql("DELETE FROM sessions WHERE owner_id=?", user.id),
+    );
+    user.generation++;
+  }
+  const token = random();
+  writes.push(
+    sql(
+      "INSERT INTO sessions VALUES(?,?,?,?)",
+      await digest(token),
+      user.id,
+      user.generation,
+      Date.now() + lifetime * 1000,
+    ),
+  );
+  await db.batch(writes);
+  return {
+    token,
+    body: { ...(await snapshot(db, sql, user, "", -1)), recovery },
+  };
+}
+async function body(request) {
+  if (Number(request.headers.get("content-length")) > limit)
+    throw new Problem(413, "Choose a smaller backup (maximum 1.5 MB).");
+  if (!request.body) throw new Problem(400, "Missing request.");
+  const reader = request.body.getReader(),
+    decoder = new TextDecoder();
+  let size = 0,
+    value = "";
+  for (;;) {
+    const part = await reader.read();
+    if (part.done) break;
+    size += part.value.length;
+    if (size > limit) throw new Problem(413, "Request too large.");
+    value += decoder.decode(part.value, { stream: true });
+  }
+  const data = validate(() => JSON.parse(value + decoder.decode()));
+  if (!data || typeof data !== "object" || Array.isArray(data))
+    throw new Problem(400, "Check your request.");
+  return data;
+}
+
+export async function handle(request, db, ip) {
+  const headers = new Headers({
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; frame-ancestors 'none'",
+  });
+  const reply = (data, status = 200) =>
+    Response.json(data, { status, headers });
+  const url = new URL(request.url),
+    action = url.pathname.slice(5);
+  const local =
+    url.protocol === "http:" &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
+  const name = local ? "sk_session" : "__Host-sk_session";
+  function cookie(token) {
+    headers.set(
+      "Set-Cookie",
+      name +
+        "=" +
+        token +
+        "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
+        (token ? lifetime : 0) +
+        (local ? "" : "; Secure"),
+    );
+  }
+  try {
+    if (!db)
+      throw new Problem(
+        503,
+        "Account storage is not configured. Connect the DB binding.",
+      );
+    const sql = (query, ...args) => db.prepare(query).bind(...args);
+    const write = request.method === "POST";
+    if (
+      write &&
+      (request.headers.get("origin") !== url.origin ||
+        request.headers.get("content-type")?.split(";")[0] !==
+          "application/json")
+    )
+      throw new Problem(403, "Use the Sprint Katha website to submit changes.");
+    if (!write && (request.method !== "GET" || action !== "state"))
+      throw new Problem(405, "Method not available.");
+    const token = request.headers
+      .get("cookie")
+      ?.split(/;\s*/)
+      .find((x) => x.startsWith(name + "="))
+      ?.slice(name.length + 1);
+    const hash = token ? await digest(token) : "";
+    const user = hash
+      ? await sql(
+          `SELECT o.id,o.email FROM owners o JOIN sessions s ON s.owner_id=o.id
+      WHERE s.token=? AND s.expires>? AND s.generation=o.generation`,
+          hash,
+          Date.now(),
+        ).first()
+      : null;
+    if (!write) {
+      if (!user) return reply({ user: null });
+      const revision = Number(url.searchParams.get("revision") ?? -1);
+      if (!Number.isSafeInteger(revision))
+        throw new Problem(400, "Invalid revision.");
+      return reply(
+        await snapshot(
+          db,
+          sql,
+          user,
+          url.searchParams.get("shop") || "",
+          revision,
+        ),
+      );
+    }
+    if (action === "logout") {
+      await sql("DELETE FROM sessions WHERE token=?", hash).run();
+      cookie("");
+      return reply({ user: null });
+    }
+    const data = await body(request);
+    if (
+      action !== "command" &&
+      Number(request.headers.get("content-length")) > 4096
+    )
+      throw new Problem(413, "Request too large.");
+    if (["signup", "login", "reset", "password"].includes(action)) {
+      const result = await auth(db, sql, ip, action, data, user);
+      cookie(result.token);
+      return reply(result.body);
+    }
+    if (!user) throw invalid();
+    if (action === "command") return reply(await execute(db, sql, user, data));
+    throw new Problem(404, "Endpoint not found.");
+  } catch (err) {
+    if (err instanceof Problem)
+      return reply({ error: err.message }, err.status);
+    if (/fresh_revision|CHECK constraint failed: generation/.test(err.message))
+      return reply({ error: stale().message }, 409);
+    if (err.message.includes("UNIQUE constraint failed: shops."))
+      return reply({ error: "A business already uses this name." }, 400);
+    if (err.message.includes("UNIQUE constraint failed: owners.email"))
+      return reply({ error: "This email is already registered." }, 409);
+    console.error("Counter API error", action, err.name);
+    return reply(
+      {
+        error:
+          "Could not confirm the request. Refresh and check your records before retrying.",
+      },
+      500,
+    );
+  }
+}

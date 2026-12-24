@@ -95,7 +95,7 @@ export function layout(content, page, db, hidden, unread) {
 }
 export function heading(db, page, cta = "") {
   const name = menu.find((x) => x[0] === page)?.[1];
-  return `<div class="heading"><div><div class="name"><h1>${esc(page === "home" ? db.name : name)}</h1><span class="tag">${db.demo ? "Demo" : "Local"}</span></div>${page === "home" ? dateLine() : "<p>" + esc(db.name) + "</p>"}</div>${cta}</div>`;
+  return `<div class="heading"><div><div class="name"><h1>${esc(page === "home" ? db.name : name)}</h1>${db.id ? btn("settings", "Account", "tag", "Account settings") : btn("login", (db.demo ? "Demo" : "Local") + " · Sign in", "tag", "Sign in")}</div>${page === "home" ? dateLine() : "<p>" + esc(db.name) + "</p>"}</div>${cta}</div>`;
 }
 export function quickLinks() {
   return `<section class="quick">${title("Quick links", go("more", "All tools"))}<div class="links">${actions.map(([id, label, , col]) => btn(id, '<img src="assets/' + id + '.svg" alt="">' + icon("arrow-up-right", 17) + "<span>" + label + "</span>", "shortcut " + col)).join("")}</div></section>`;

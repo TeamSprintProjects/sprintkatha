@@ -2,6 +2,8 @@
 // customer and a payable for a supplier. A positive cash entry increases cash.
 export const sum = (rows, key) => rows.reduce((n, r) => n + r[key], 0);
 export const toPaisa = (s) => {
+  if (typeof s !== "string" && typeof s !== "number")
+    throw Error("Enter an amount.");
   const parts = /^(\d{1,9})(?:\.(\d{1,2}))?$/.exec(String(s).trim());
   if (!parts)
     throw Error(
@@ -118,11 +120,17 @@ export function applyParty(db, id, amount, settling, description, due) {
   if (p.balance + delta === 0) db.parties[id].due = "";
   else if (due) db.parties[id].due = due;
 }
-export function sale(db, cart, party = null) {
+export function sale(db, cart, party = null, received = null, due = "") {
   const lines = [];
   for (const [key, qty] of Object.entries(cart)) {
     const item = db.stock[key];
-    if (!item || !Number.isSafeInteger(qty) || qty < 1 || qty > item.qty)
+    if (
+      !/^(0|[1-9]\d*)$/.test(key) ||
+      !item ||
+      !Number.isSafeInteger(qty) ||
+      qty < 1 ||
+      qty > item.qty
+    )
       throw Error("Check the available stock for each item.");
     lines.push({ key, name: item.name, qty, price: item.price });
   }
@@ -132,6 +140,15 @@ export function sale(db, cart, party = null) {
   const client = party === null ? null : db.parties[party];
   if (party !== null && (!client || client.supplier))
     throw Error("Choose a customer for this bill.");
+  const paid = received ?? (client ? 0 : amount);
+  if (
+    !Number.isSafeInteger(paid) ||
+    paid < 0 ||
+    paid > amount ||
+    (!client && paid !== amount)
+  )
+    throw Error("Check the amount paid and choose a customer for credit.");
+  if (client && due && paid < amount) client.due = due;
   const bill = 1 + db.entries.reduce((n, t) => Math.max(n, t.bill || 0), 0);
   for (const line of lines) db.stock[line.key].qty -= line.qty;
   addEntry(db, {
@@ -140,9 +157,9 @@ export function sale(db, cart, party = null) {
     bill,
     lines,
     party,
-    cash: client ? 0 : amount,
-    delta: client ? amount : 0,
-    method: client ? "Credit" : "Cash",
+    cash: paid,
+    delta: amount - paid,
+    method: paid === amount ? "Cash" : paid ? "Split" : "Credit",
   });
 }
 export function demo(multiplier = 1) {

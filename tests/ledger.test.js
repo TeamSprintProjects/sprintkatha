@@ -1,3 +1,4 @@
+import { change, restore } from "../public/js/commands.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -79,4 +80,52 @@ test("cash and credit bills update inventory once and keep historical prices", (
     [2, 1],
   );
   assert.equal(db.entries.length, 2);
+});
+
+test("correcting a split bill restores stock and both balances, keeping both entries", () => {
+  const db = newBusiness("Test", "Owner");
+  change(db, "party", {
+    name: "Buyer",
+    supplier: false,
+    amount: "10",
+    due: "2026-03-03",
+  });
+  change(db, "stock", { name: "Product", qty: 3, amount: "5.25" });
+  change(db, "sale", {
+    cart: { 0: 3 },
+    party: 0,
+    paid: "5.25",
+    due: "2027-01-02",
+  });
+  assert.equal(summary(db).receivable, 2050);
+  change(db, "reverse", { number: 1, reason: "Wrong item" });
+  assert.equal(db.entries.length, 2);
+  assert.equal(db.entries[0].reverses, 1);
+  assert.equal(summary(db).receivable, 1000);
+  assert.equal(db.parties[0].due, "2026-03-03");
+  assert.equal(summary(db).cash, 0);
+  assert.equal(db.stock[0].qty, 3);
+  assert.throws(() =>
+    change(db, "reverse", { number: 1, reason: "Wrong item" }),
+  );
+  assert.throws(() => change(db, "reverse", { number: 2, reason: "Repeat" }));
+  const restored = restore({
+    business: db,
+    currency: "PKR",
+    unit: "paisa",
+    version: 1,
+  });
+  assert.equal(restored.entries[0].reverses, 1);
+  assert.equal(summary(restored).receivable, 1000);
+});
+test("attendance can be corrected and wages post to cash", () => {
+  const db = newBusiness("Test", "Owner", 50000);
+  change(db, "staff", { name: "Cashier", role: "Cashier" });
+  for (const status of ["Absent", "Present"])
+    change(db, "attendance", { id: 0, day: "2025-01-31", status });
+  assert.deepEqual(db.staff[0].attendance, { "2025-01-31": "Present" });
+  change(db, "wages", { id: 0, amount: "10.25" });
+  assert.equal(summary(db).cash, 48975);
+  change(db, "reverse", { number: 1, reason: "Incorrect amount" });
+  assert.equal(summary(db).cash, 50000);
 });
