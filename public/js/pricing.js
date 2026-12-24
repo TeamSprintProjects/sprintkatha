@@ -20,11 +20,19 @@ export function discount(subtotal, amount, type) {
   if (off > subtotal) throw Error("Discount exceeds the price.");
   return off;
 }
+export function lineTax(net, rate, included = false) {
+  if (!included) return percent(net, rate);
+  if (!Number.isInteger(rate) || rate < 0 || rate > 10000)
+    throw Error("Check tax rate.");
+  const divisor = 10000n + BigInt(rate);
+  return Number((BigInt(net) * BigInt(rate) + divisor / 2n) / divisor);
+}
 export function billPrice(stock, cart, options = {}) {
   const lines = [];
   for (const [key, value] of Object.entries(cart)) {
     const p = stock[key];
-    if (!/^(0|[1-9]\d*)$/.test(key) || !p) throw Error("Choose a valid item.");
+    if (!/^(0|[1-9]\d*)$/.test(key) || !p || p.archived)
+      throw Error("Choose a valid item.");
     const qty = quantity(value, p.unit);
     if (qty > p.qty) throw Error("Check the available stock for each item.");
     const change = options.lineOptions?.[key] || {};
@@ -81,12 +89,17 @@ export function billPrice(stock, cart, options = {}) {
     remaining -= share;
     base -= net;
     if (share) line.discount = (line.discount || 0) + share;
-    if (line.taxRate) line.tax = percent(net - share, line.taxRate);
-    total += net - share + (line.tax || 0);
+    if (line.taxRate) {
+      if (options.taxIncluded === true) line.taxIncluded = true;
+      line.tax = lineTax(net - share, line.taxRate, line.taxIncluded);
+    }
+    total += lineTotal(line);
   }
   if (!total || total > 99999999999)
     throw Error("Check the final bill amount.");
   return { lines, total };
 }
 export const lineTotal = (line) =>
-  extended(line.qty, line.price) - (line.discount || 0) + (line.tax || 0);
+  extended(line.qty, line.price) -
+  (line.discount || 0) +
+  (line.taxIncluded ? 0 : line.tax || 0);

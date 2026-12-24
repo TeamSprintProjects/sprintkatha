@@ -4,6 +4,14 @@ import { tr } from "./language.js";
 // One unresolved intent per shop. Never rebase an operation against new
 // stock or different ledger balances without the operator's decision.
 const allowed = new Set([
+  "party",
+  "office",
+  "balance",
+  "archive",
+  "bulk",
+  "staff",
+  "present-all",
+  "supplierReturn",
   "in",
   "out",
   "sale",

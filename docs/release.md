@@ -1,5 +1,7 @@
 # Sprint Katha release and verification guide
 
+This document describes an earlier release. See the [Digital Katha feature matrix](digital-katha.md) for the current Tools workflows, limitations and verification steps.
+
 Review against `0fef7bb233aea3c0fd5c34b6ee56cf346f58d3b8`. Preserve all existing shop payloads, domains, identity settings, Home choices and stable references. See [flow audit](flow-audit.md) and [provider setup](providers.md).
 
 ## What changed

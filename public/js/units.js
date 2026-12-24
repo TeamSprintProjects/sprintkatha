@@ -176,7 +176,15 @@ export const productTitle = (p) =>
     .filter(Boolean)
     .join(" · ");
 export const searchable = (p) =>
-  [productTitle(p), p.category, p.brand, p.sku, p.barcode].join(" ");
+  [
+    productTitle(p),
+    p.category,
+    p.brand,
+    p.sku,
+    p.barcode,
+    p.serial,
+    p.description,
+  ].join(" ");
 export const lowStock = (p) => p.qty < (p.minimum ?? 5);
 export const measured = (unit) =>
   [

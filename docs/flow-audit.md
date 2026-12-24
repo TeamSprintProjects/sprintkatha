@@ -1,5 +1,7 @@
 # Sprint Katha flow audit
 
+This document describes an earlier release. See the [Digital Katha feature matrix](digital-katha.md) for the current Tools workflows, limitations and verification steps.
+
 **Baseline** — TeamSprintProjects/sprintkatha main at `0fef7bb`, including the Home, navigation, scanner localization and team credit changes that landed after the initial inspection of `691d9b8`. Status describes that baseline. The last column records the reviewed changes or outstanding dependencies. Evidence comes from the repository and isolated tests. No customer ledger was opened. “Working” applies to the flow named in the row. Partial coverage does not certify an entire module.
 
 ## Foundations, navigation and dashboard

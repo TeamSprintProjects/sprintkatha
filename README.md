@@ -1,5 +1,7 @@
 # Sprint Katha
 
+See [Digital Katha coverage and workflows](docs/digital-katha.md) for the current feature matrix, shared link privacy, accounting assumptions, backup limits and browser checks.
+
 Team Sprint’s Counter dashboard for shop owners. Run the same application on Node with SQLite for local development or Cloudflare Pages with a D1 database. The frontend uses the original HTML, CSS, JavaScript and local assets.
 
 ## Start locally
@@ -94,7 +96,7 @@ In **Business setup**, choose a business type. **Inventory → Add stock** opens
 - Signed-in records are server-backed. Account changes require a connection. The active tab checks for updates every 30 seconds and when focus or connectivity returns. Brief failures trigger up to two quick retries for reads. For longer outages, use **Retry now**. Open forms keep their drafts in the tab. If a save reply is lost, the app checks the latest records without automatically submitting the change again. Review entries before trying again. Stale revisions are rejected.
 - Guest books start empty. On first save, Sprint Katha carries forward user-created businesses and balance visibility into `sprint-katha.v2`. The previous `sprint-katha.v1` snapshot stays untouched for recovery, including any entries added inside the former example shops. These records are accessible to anyone using that browser profile, even after you sign out. Hiding balances is a display preference only.
 - To move previous records, open the original business in the original browser and origin, then use **Settings → Download records (JSON)**. Sign in, choose **Settings → Import records**, review totals and choose a unique business name. A valid import creates a separate shop. The original local copy stays on the device. The API accepts requests up to 1.5 MB, including the import envelope.
-- Exports contain private data in plain text. Keep them secure. Arrange database backups and test restoration separately. Account sync does not protect against accidental changes.
+- Plain JSON and CSV exports contain private data. Choose **Tools → Backup → Encrypted backup** for a passphrase-protected file. Keep them secure. Arrange database backups and test restoration separately. Account sync does not protect against accidental changes.
 
 ## Cloudflare Pages
 

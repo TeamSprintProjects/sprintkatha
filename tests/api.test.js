@@ -599,3 +599,100 @@ test("custom pack variants, purchases, quotes, installment payments and credit n
   });
   assert.equal(summary(session.body.shop).receivable, 2500);
 });
+
+test("office writes persist and link holders can only view and acknowledge one ledger until revoked", async (t) => {
+  const { call, command } = fixture(t);
+  const { digest } = await import("../server/access.js");
+  let s = await call("signup", config);
+  const write = async (action, data) => {
+    const result = await command(s, action, data);
+    assert.equal(result.status, 200, result.body.error);
+    s = { body: result.body, cookie: s.cookie };
+  };
+  await write("party", {
+    name: "Alice",
+    supplier: false,
+    phone: "03001234567",
+    amount: "20",
+  });
+  await write("party", {
+    name: "Other customer",
+    supplier: false,
+    amount: "10",
+  });
+  await write("office", {
+    kind: "task",
+    values: { name: "Private notes", type: "Task" },
+  });
+  await write("credit", { id: 0, amount: "10", note: "Private details" });
+  const token = "a".repeat(64),
+    shop = s.body.shop.id;
+  await write("share", { id: 0, hash: await digest(token), days: 1 });
+  const view = (values = {}) =>
+    call("statement", { shop, id: 0, token, ...values });
+  assert.equal((await view({ token: "0".repeat(64) })).status, 404);
+  assert.equal((await view({ id: 1 })).status, 404);
+  const result = await view();
+  assert.equal(result.status, 200, result.body.error);
+  assert.equal(result.body.balance, 3000);
+  assert.doesNotMatch(
+    JSON.stringify(result.body),
+    /Private|Other customer|03001234567|share|hash|email/,
+  );
+  const reply = { reply: "Disputed", revision: result.body.revision };
+  assert.equal((await view(reply)).status, 200);
+  assert.equal((await view(reply)).status, 409);
+  s.body = (await call("state", null, s.cookie)).body;
+  assert.equal(s.body.shop.office[0].name, "Private notes");
+  assert.equal(s.body.shop.parties[0].share.reply.status, "Disputed");
+  await write("share", { id: 0, hash: "", days: 0 });
+  assert.equal((await view()).status, 404);
+});
+
+test("catalog exposes current public prices, omits owner and costs, and can be revoked", async (t) => {
+  const { call, command } = fixture(t);
+  const { digest } = await import("../server/access.js");
+  let s = await call("signup", config);
+  const write = async (action, data) => {
+    const r = await command(s, action, data);
+    assert.equal(r.status, 200, r.body.error);
+    s.body = r.body;
+  };
+  const token = "e".repeat(64),
+    shop = s.body.shop.id;
+  await write("stock", {
+    name: "Primer",
+    qty: 1,
+    unit: "Gallon",
+    cost: "3",
+    amount: "20",
+  });
+  await write("catalogLink", {
+    phone: "923000000000",
+    days: 7,
+    hash: await digest(token),
+  });
+  const catalog = () => call("catalog", { token, shop });
+  const res = await catalog();
+  assert.equal(res.status, 200, res.body.error);
+  assert.deepEqual(res.body.products, [
+    { name: "Primer", unit: "Gallon", size: "", brand: "", price: 2000 },
+  ]);
+  assert.doesNotMatch(
+    JSON.stringify(res.body),
+    /owner|cost|stock|quantity|qty|hash|email/,
+  );
+  await write("sale", { cart: { 0: 1 } });
+  await write("attachment", {
+    kind: "entries",
+    id: 1,
+    file: "data:image/png;base64,AAAA",
+  });
+  assert.equal((await catalog()).body.products.length, 0);
+  assert.equal(
+    (await call("state", null, s.cookie)).body.shop.receipts[1],
+    "data:image/png;base64,AAAA",
+  );
+  await write("catalogLink", { hash: "" });
+  assert.equal((await catalog()).status, 404);
+});

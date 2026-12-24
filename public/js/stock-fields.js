@@ -139,6 +139,9 @@ export function stockEditor(
     item
       ? go("variant:" + id, "Add another size, unit or batch") +
           go("adjust:" + id, "Adjust stock") +
+          go("desk:new:product:" + id, "Edit product") +
+          go("desk:photo:stock:" + id, "Photo or document") +
+          go("desk:archive:stock:" + id, "Archive product") +
           (item.moves || [])
             .slice()
             .reverse()

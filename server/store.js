@@ -25,6 +25,15 @@ export function validate(fn) {
   }
 }
 
+// Keep the optional workspace alongside profile metadata, outside customer
+// and transaction arrays. Loading and setting a profile cannot replace it.
+const metadata = (shop) =>
+  JSON.stringify({
+    ...shop.profile,
+    ...(shop.catalogLink ? { catalogLink: shop.catalogLink } : {}),
+    ...(shop.receipts ? { receipts: shop.receipts } : {}),
+    ...(shop.office?.length ? { office: shop.office } : {}),
+  });
 const kinds = ["parties", "staff", "stock", "entries"];
 export function insertShop(sql, uid, id, shop) {
   const statements = [
@@ -50,13 +59,9 @@ export function insertShop(sql, uid, id, shop) {
       ),
     );
   }
-  if (shop.profile)
+  if (shop.profile || shop.office?.length || shop.receipts)
     statements.push(
-      sql(
-        "INSERT INTO shop_profiles VALUES(?,?)",
-        id,
-        JSON.stringify(shop.profile),
-      ),
+      sql("INSERT INTO shop_profiles VALUES(?,?)", id, metadata(shop)),
     );
   return statements;
 }
@@ -113,8 +118,15 @@ export async function snapshot(db, sql, user, id, revision) {
     active,
   );
   for (const r of rows.results) shop[r.kind].push(JSON.parse(r.payload));
-  if (profiles.results[0])
-    shop.profile = JSON.parse(profiles.results[0].profile);
+  if (profiles.results[0]) {
+    const { office, receipts, catalogLink, ...profile } = JSON.parse(
+      profiles.results[0].profile,
+    );
+    if (catalogLink) shop.catalogLink = catalogLink;
+    if (office) shop.office = office;
+    if (receipts) shop.receipts = receipts;
+    if (Object.keys(profile).length) shop.profile = profile;
+  }
   shop.entries.reverse();
   return { ...result, shop };
 }
@@ -186,12 +198,17 @@ export async function execute(db, sql, user, input, record) {
         ),
       );
   }
-  if (action === "profile")
+  if (
+    action === "profile" ||
+    action === "catalogLink" ||
+    action === "office" ||
+    (action === "attachment" && data.kind === "entries")
+  )
     writes.push(
       sql(
         "INSERT OR REPLACE INTO shop_profiles VALUES(?,?)",
         id,
-        JSON.stringify(shop.profile),
+        metadata(shop),
       ),
     );
   const moves = shop.stock.flatMap((p, index) => {

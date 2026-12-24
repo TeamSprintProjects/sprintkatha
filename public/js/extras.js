@@ -13,13 +13,12 @@ import {
   tile,
 } from "./ui.js";
 
-// These are visual previews. They don't collect shop data or start services.
 export const directory = [
   [
     "vault",
-    "Drive Vault",
+    "Encrypted backup",
     "folder-lock",
-    "Keep business files together.",
+    "Save an encrypted copy of this business.",
     "blue",
     "File categories",
     "Bills",
@@ -39,9 +38,9 @@ export const directory = [
   ],
   [
     "translate",
-    "Live Translate",
+    "Language",
     "languages",
-    "Translate a conversation.",
+    "Choose an interface language.",
     "violet",
     "Translation settings",
     "Your language",
@@ -50,7 +49,7 @@ export const directory = [
   ],
   [
     "brand",
-    "Brand Studio",
+    "Business setup",
     "palette",
     "Design your shop’s identity.",
     "orange",
@@ -61,9 +60,9 @@ export const directory = [
   ],
   [
     "shop",
-    "Virtual Shop",
+    "Product catalog",
     "store",
-    "Display your products online.",
+    "Print or save your product list.",
     "red",
     "Storefront essentials",
     "Shop details",
@@ -72,7 +71,7 @@ export const directory = [
   ],
   [
     "helper",
-    "AI Helper",
+    "Search my books",
     "sparkles",
     "Ask about your business.",
     "violet",
@@ -82,27 +81,6 @@ export const directory = [
     "Customer balances",
   ],
 ];
-
-const artwork = (key) =>
-  `<img alt="" width="132" height="112" src="assets/${key}.${key === "shop" ? "webp" : "svg"}">`;
-export function toolPreview(key, show) {
-  const item = directory.find(([id]) => id === key);
-  if (!item) return;
-  const [, name, , description, color, prompt, ...options] = item;
-  show(
-    tr(name),
-    `<div class="feature-preview ${color}">
-    <div class="tool-art">${artwork(key)}</div>
-    <h3>${tr(prompt)}</h3>
-    <ul>${options.map((label) => `<li>${tr(label)}</li>`).join("")}</ul>
-    <p>${tr(description)} ${tr("This tool is a design preview.")}</p></div>` +
-      (key === "shop"
-        ? btn("kit:storefront", "Product catalog", "primary")
-        : key === "helper"
-          ? btn("kit:assistant", "AI assistant", "primary")
-          : btn("close", "Done", "primary")),
-  );
-}
 
 export function findTool(show) {
   show(

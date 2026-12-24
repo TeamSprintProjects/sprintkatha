@@ -13,7 +13,18 @@ import { directory } from "../public/js/extras.js";
 import { changeLanguage, tr } from "../public/js/language.js";
 import { readHome } from "../public/js/customize.js";
 
-const model = { code: "PKR", metrics: [], alerts: [], hidden: true };
+import { newBusiness, summary } from "../public/js/ledger.js";
+import { linksFor } from "../public/js/work-tools.js";
+const db = newBusiness("Store", "Owner");
+const model = {
+  db,
+  stats: summary(db),
+  money: String,
+  code: "PKR",
+  metrics: [],
+  alerts: [],
+  hidden: true,
+};
 
 test("Tools provides a unique deep link and Home shortcut for every workspace", () => {
   const links = kitLinks.map(([key]) => key);
@@ -38,7 +49,7 @@ test("Tools provides a unique deep link and Home shortcut for every workspace", 
   assert.deepEqual(readHome(null).sections, []);
 });
 
-test("Every preview renders in all three interface languages without submitting form data", () => {
+test("Every live workspace renders in all three interface languages without submitting form data", () => {
   try {
     for (const language of ["en", "ur", "ps"]) {
       changeLanguage(language);
@@ -48,24 +59,18 @@ test("Every preview renders in all three interface languages without submitting 
           const view = selectedTool(hash);
           assert.equal(view.panel, panel);
           const html = toolDetail(view, model);
-          assert.ok(
-            html.includes(tr("Preview only. Nothing is saved or sent.")),
-            hash,
-          );
           assert.doesNotMatch(
             html,
-            /undefined|<form|type="submit"|formaction=/,
+            /undefined|Preview only|<form|type="submit"|formaction=|data-review/,
             hash,
           );
-          const sheet = html
-            .split('<section class="kit-sheet">')[1]
-            .split("</section>")[0];
-          assert.ok(sheet.includes("data-review"));
-          assert.ok(sheet.includes("data-clear"));
-          for (const [, action] of sheet.matchAll(/data-action="([^"]+)"/g)) {
+          assert.ok(linksFor(view).length > 0, hash);
+          for (const [action, title] of linksFor(view)) {
+            assert.ok(title && action, hash);
             assert.ok(
-              ["customize", "settings", "recovery"].includes(action),
-              action,
+              html.includes('data-action="' + action + '"') ||
+                html.includes('href="#' + action + '"'),
+              hash + " " + action,
             );
           }
           if (language !== "en")
@@ -97,7 +102,7 @@ test("Conditional controls refer to a radio group and valid choices on their own
   }
 });
 
-test("Search reaches the relevant preview by field, provider, calculator and translated name", () => {
+test("Search reaches the relevant workspace by field, provider, calculator and translated name", () => {
   assert.match(kitMatches("POS"), /kit:pos\/0/);
   assert.match(kitMatches(" Apple "), /kit:account\/0/);
   assert.match(kitMatches("GST calculator"), /kit:calculators\/0/);

@@ -1,3 +1,4 @@
+import { statement, catalog } from "./statement.js";
 import { operation } from "./operations.js";
 import { reads, resources, exportData } from "./resources.js";
 import { grant, issueOwner, ownerRead } from "./owner.js";
@@ -240,6 +241,33 @@ export async function handle(request, db, ip, env = {}) {
       (request.method !== "GET" || (action !== "state" && !versioned))
     )
       throw new Problem(405, "Method not available.");
+    if (write && action === "catalog") {
+      const input = await body(request, 4096);
+      await rateLimit(
+        db,
+        sql,
+        "catalog:" + ip,
+        "catalog:" + String(input.shop).slice(0, 64),
+        1200,
+        180,
+      );
+      return reply(await catalog(db, sql, input));
+    }
+    if (write && action === "statement") {
+      const input = await body(request, 4096);
+      await rateLimit(
+        db,
+        sql,
+        "portal:" + ip,
+        "statement:" +
+          String(input.shop).slice(0, 64) +
+          ":" +
+          String(input.id).slice(0, 12),
+        60,
+        120,
+      );
+      return reply(await statement(db, sql, input));
+    }
     const token = request.headers
       .get("cookie")
       ?.split(/;\s*/)

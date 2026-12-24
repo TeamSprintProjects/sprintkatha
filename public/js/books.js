@@ -25,6 +25,9 @@ export const wallets = [
   "NayaPay",
   "Cheque",
   "UPI",
+  "Debit card",
+  "Credit card",
+  "QR payment",
 ];
 export const payTypes = ["Monthly", "Weekly", "Daily", "Hourly"];
 export const statuses = [
@@ -53,6 +56,8 @@ export function walletName(name) {
 }
 export function walletBalance(db) {
   const balances = new Map([["Cash", db.opening]]);
+  for (const r of db.office || [])
+    if (r.kind === "bank") balances.set(r.name, 0);
   for (const t of db.entries) {
     balances.set("Cash", balances.get("Cash") + t.cash);
     if (t.wallet)
@@ -127,7 +132,7 @@ export function installmentSchedule(amount, months, first, paid, today) {
 // directly reduces the original bill before that allocation.
 export function creditBills(db, accounts, today) {
   const rows = activeEntries(db),
-    balances = accounts.map((p) => p.balance),
+    balances = accounts.map((p) => Math.max(0, p.balance)),
     credits = new Map();
   const bills = [];
   for (const t of rows) {
@@ -257,7 +262,7 @@ export function analysis(db, accounts, today) {
     tax = 0,
     missing = 0;
   for (const p of accounts) {
-    if (!p.balance || !p.due || p.due > today) continue;
+    if (p.balance <= 0 || !p.due || p.due > today) continue;
     const days = (Date.parse(today) - Date.parse(p.due)) / 86400000;
     (p.supplier ? suppliers : age)[
       days <= 7 ? 0 : days <= 30 ? 1 : days <= 60 ? 2 : days <= 90 ? 3 : 4

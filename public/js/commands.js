@@ -1,4 +1,11 @@
 import {
+  officeCommand,
+  restoreOffice,
+  closedThrough,
+  ledgerGuard,
+  checkStock,
+} from "./office.js";
+import {
   activeEntries,
   creditBills,
   installmentSchedule,
@@ -19,7 +26,7 @@ import {
   matchingStock,
   key,
 } from "./units.js";
-import { billPrice, lineTotal, percent } from "./pricing.js";
+import { billPrice, lineTotal, lineTax } from "./pricing.js";
 // Only accept the fields a counter operator can enter. Balances, prices on
 // receipts, timestamps and stock movements are calculated here on the server.
 import {
@@ -207,6 +214,15 @@ function stockFields(d, stored = false) {
   }
   for (const field of ["cost", "wholesale", "tax"])
     if (d[field] != null && d[field] !== "") out[field] = money(d[field]);
+  if (stored) {
+    if (d.description)
+      out.description = text(d.description.replaceAll("\n", " "), 500);
+    if (d.serial) out.serial = text(d.serial);
+    if (d.made) out.made = date(d.made);
+    if (d.mrp) out.mrp = integer(d.mrp);
+    if (d.archived === true) out.archived = true;
+    if (d.file) out.file = imageFile(d.file);
+  }
   if (out.tax != null) check(out.tax <= 10000, "Tax cannot exceed 100%.");
   if (d.minimum != null && d.minimum !== "")
     out.minimum = quantity(d.minimum, out.unit, true);
@@ -244,8 +260,17 @@ function uniqueItem(stock, item, id) {
     "Open the existing product to restock, or choose another size, unit or batch.",
   );
 }
+function imageFile(file) {
+  const v = text(file, 140000);
+  check(
+    /^data:image\/(jpeg|webp|png);base64,[A-Za-z0-9+/]+=*$/.test(v),
+    "Use a smaller image.",
+  );
+  return v;
+}
 function recordStock(db, d) {
   const previous = d.id != null ? row(db.stock, d.id) : null;
+  check(!previous?.archived, "Restore the product first.");
   const next = {
     name: previous?.name || text(d.name),
     barcode: barcode(d.barcode ?? previous?.barcode),
@@ -293,7 +318,13 @@ export function createShop(d) {
   return shop;
 }
 export function checkTotals(db) {
+  checkStock(db);
   const totals = summary(db);
+  check(
+    !totals.all.some((p) => p.archived && p.balance) &&
+      !db.stock.some((p) => p.archived && p.qty),
+    "Restore archived records before changing their balances.",
+  );
   const retail = db.stock.reduce((n, x) => n + extended(x.qty, x.price), 0);
   const turnover = db.entries.reduce(
     (n, x) => n + Math.abs(x.cash) + Math.abs(x.funds || 0) + Math.abs(x.delta),
@@ -305,8 +336,14 @@ export function checkTotals(db) {
       Number.isSafeInteger(n) && n <= 900000000000000,
       "This would exceed the supported total.",
     );
+  const advances = new Map();
+  for (const t of activeEntries(db))
+    if (t.adjustment === "Advance")
+      advances.set(t.party, (advances.get(t.party) || 0) - t.delta);
   check(
-    totals.all.every((p) => p.balance >= 0),
+    totals.all.every(
+      (p) => p.balance >= 0 || p.balance >= -(advances.get(p.id) || 0),
+    ),
     "Check the opening balance and payments.",
   );
 }
@@ -321,6 +358,14 @@ function reverse(db, d) {
   check(
     !original.reverses && !reversedNumbers(db).has(number),
     "This entry has already been corrected.",
+  );
+  check(
+    original.office == null && !original.supplierReturn,
+    "This entry is linked to another record.",
+  );
+  check(
+    !db.entries.some((t) => t.supplierReturn === number),
+    "This purchase has a supplier return.",
   );
   const reason = text(d.reason, 80);
   const live = activeEntries(db);
@@ -386,6 +431,39 @@ function reverse(db, d) {
   });
 }
 export function change(db, action, d) {
+  const previousCount = db.entries.length,
+    locked = closedThrough(db);
+  const when =
+    ["credit", "settle", "in", "out", "balance", "correct"].includes(action) &&
+    d.date
+      ? date(d.date)
+      : null;
+  const stamp = when ? Date.parse(when + "T00:00:00+05:00") : Date.now();
+  check(stamp <= Date.now(), "Future transactions must be scheduled.");
+  if (
+    locked &&
+    !["share", "catalogLink", "profile", "edit", "attachment"].includes(action)
+  ) {
+    const effective =
+      when ||
+      d.day ||
+      (action === "office" &&
+        (d.kind === "loan"
+          ? d.values?.start
+          : d.kind === "request"
+            ? d.values?.from
+            : d.kind === "leave"
+              ? db.office?.[d.values?.parent]?.from
+              : d.values?.date)) ||
+      dayKey(stamp);
+    check(effective > locked, "This financial period is locked.");
+
+    if (["reverse", "correct"].includes(action))
+      check(
+        dayKey(db.entries[db.entries.length - d.number]?.time || 0) > locked,
+        "This financial period is locked.",
+      );
+  }
   const partyId =
     action === "sale" || action === "convert"
       ? d.party
@@ -400,10 +478,244 @@ export function change(db, action, d) {
     (!account?.balance && account?.terms
       ? dayKey(Date.now() + account.terms * DAY)
       : "");
+  if (
+    ["credit", "settle", "in", "out", "stock-list"].includes(action) &&
+    d.reference
+  ) {
+    const reference = text(d.reference, 32);
+    check(
+      !activeEntries(db).some(
+        (t) =>
+          t.reference === reference &&
+          (action === "stock-list"
+            ? t.purchase && t.party === d.supplier
+            : partyId != null
+              ? t.party === partyId
+              : t.party == null &&
+                t.note === (action === "in" ? "Cash in" : "Cash out") &&
+                key(t.name) === key(d.name)),
+      ),
+      "This reference is already recorded. Check transaction history.",
+    );
+  }
+  if (account) check(!account.archived, "Restore this account first.");
+  if (action === "credit") ledgerGuard(db, d.id);
   switch (action) {
+    case "office": {
+      officeCommand(db, d);
+      if (d.kind === "product")
+        uniqueItem(
+          db.stock,
+          db.stock[d.values.product],
+          Number(d.values.product),
+        );
+      break;
+    }
+    case "catalogLink": {
+      if (d.hash === "") {
+        delete db.catalogLink;
+        break;
+      }
+      check(typeof d.hash === "string" && /^[0-9a-f]{64}$/.test(d.hash));
+      check(
+        typeof d.phone === "string" && /^[1-9][0-9]{6,14}$/.test(d.phone),
+        "Use a country code, e.g. +92 followed by the number.",
+      );
+      db.catalogLink = {
+        hash: d.hash,
+        phone: d.phone,
+        expires: Date.now() + integer(d.days, 30, 1) * DAY,
+      };
+      break;
+    }
+    case "share": {
+      const p = row(db.parties, d.id);
+      if (!d.hash) {
+        delete p.share;
+        break;
+      }
+      check(
+        !p.supplier &&
+          !p.archived &&
+          typeof d.hash === "string" &&
+          /^[0-9a-f]{64}$/.test(d.hash),
+      );
+      p.share = {
+        hash: d.hash,
+        expires: Date.now() + integer(d.days, 30, 1) * DAY,
+      };
+      break;
+    }
+    case "attachment": {
+      if (d.kind === "entries") {
+        const number = integer(d.id, db.entries.length, 1);
+        const files = { ...db.receipts };
+        if (d.file) files[number] = imageFile(d.file);
+        else delete files[number];
+        check(
+          JSON.stringify(files).length < 600000,
+          "Download or remove an older receipt before adding another.",
+        );
+        db.receipts = files;
+        break;
+      }
+      check(["parties", "stock", "staff"].includes(d.kind));
+      const p = row(db[d.kind], d.id);
+      if (d.file) p.file = imageFile(d.file);
+      else delete p.file;
+      break;
+    }
+    case "archive": {
+      check(
+        ["parties", "stock"].includes(d.kind) &&
+          typeof d.archived === "boolean",
+      );
+      const p = row(db[d.kind], d.id);
+      if (d.archived && d.kind === "parties")
+        check(
+          !accounts(db)[d.id].balance,
+          "Settle the balance before archiving.",
+        );
+      if (d.archived && d.kind === "stock")
+        check(!p.qty, "Remove or transfer remaining stock before archiving.");
+      p.archived = d.archived;
+      if (d.archived) delete p.share;
+      break;
+    }
+    case "bulk": {
+      check(
+        ["party", "stock", "in", "out"].includes(d.kind) &&
+          Array.isArray(d.rows) &&
+          d.rows.length &&
+          d.rows.length <= 100,
+        "Import 1 to 100 rows.",
+      );
+      const stage = structuredClone(db);
+      for (const item of d.rows) {
+        check(item && item.id == null);
+        if (d.kind === "party")
+          check(
+            !stage.parties.some(
+              (p) =>
+                p.supplier === item.supplier &&
+                (key(p.name) === key(item.name) ||
+                  (p.phone &&
+                    item.phone &&
+                    p.phone.replace(/\D/g, "").slice(-10) ===
+                      item.phone.replace(/\D/g, "").slice(-10))),
+            ),
+            "Duplicate account. Review names and phone numbers.",
+          );
+        if (["in", "out"].includes(d.kind))
+          check(
+            item.reference &&
+              !stage.entries.some((t) => t.reference === item.reference),
+            "A unique reference is required for every imported transaction.",
+          );
+        change(stage, d.kind, item);
+      }
+      Object.assign(db, stage);
+      break;
+    }
+    case "correct": {
+      const t = row(
+        db.entries,
+        db.entries.length - integer(d.number, db.entries.length, 1),
+      );
+      check(
+        ["Cash in", "Cash out"].includes(t.note) &&
+          !t.repeats &&
+          !t.next &&
+          t.office == null,
+        "Reverse and re-enter this transaction.",
+      );
+      const stage = structuredClone(db);
+      reverse(stage, d);
+      change(stage, t.note === "Cash in" ? "in" : "out", {
+        name: d.name,
+        amount: d.amount,
+        date: d.date || dayKey(t.time),
+        category: t.category,
+        wallet: t.wallet,
+        reference: t.reference,
+      });
+      stage.entries[0].corrects = d.number;
+      Object.assign(db, stage);
+      break;
+    }
+    case "balance": {
+      const p = row(db.parties, d.id),
+        value = amount(d);
+      check(
+        !p.archived &&
+          [
+            "Advance",
+            "Discount",
+            "Write-off",
+            "Debit note",
+            "Credit note",
+          ].includes(d.type),
+      );
+      const increase = d.type === "Debit note",
+        advance = d.type === "Advance";
+      if (increase) ledgerGuard(db, d.id);
+      if (!advance && !increase)
+        check(
+          accounts(db)[d.id].balance >= value,
+          "Check the outstanding balance.",
+        );
+      addEntry(db, {
+        name: p.name,
+        note: d.type,
+        adjustment: d.type,
+        method: advance ? "Cash" : "Adjustment",
+        party: d.id,
+        delta: increase ? value : -value,
+        cash: advance ? (p.supplier ? -value : value) : 0,
+        description: text(d.note, 80),
+      });
+      if (advance) financialMethod(db.entries[0], d);
+      if (accounts(db)[d.id].balance <= 0) p.due = "";
+      break;
+    }
+    case "supplierReturn": {
+      const n = integer(d.number, db.entries.length, 1),
+        t = db.entries[db.entries.length - n];
+      check(t.purchase && activeEntries(db).includes(t), "Select a purchase.");
+      const line = row(t.purchase, d.index),
+        p = row(db.stock, line.key),
+        qty = quantity(d.qty, p.unit);
+      let left = line.qty;
+      for (const r of db.entries)
+        if (r.supplierReturn === n && r.index === d.index)
+          left = moveQuantity(left, r.qty, true);
+      const value =
+        extended(left, line.cost) -
+        extended(moveQuantity(left, qty, true), line.cost);
+      check(value > 0);
+      const credit = Math.min(
+        value,
+        Math.max(0, accounts(db)[t.party].balance),
+      );
+      const description = text(d.reason, 80);
+      p.qty = moveQuantity(p.qty, qty, true);
+      addEntry(db, {
+        supplierReturn: n,
+        index: d.index,
+        qty,
+        name: t.name,
+        party: t.party,
+        cash: value - credit,
+        delta: -credit,
+        method: "Return",
+        note: "Supplier return",
+        description,
+      });
+      break;
+    }
     case "order": {
       const p = row(db.parties, d.party);
-      check(p.supplier);
+      check(p.supplier && !p.archived);
       const lines = orderLines(db, d.lines);
       (p.orders ??= []).push({ lines, time: Date.now() });
       break;
@@ -411,7 +723,10 @@ export function change(db, action, d) {
     case "receive": {
       const p = row(db.parties, d.party);
       const order = row(p.orders || [], d.id);
-      check(!order.received && p.supplier, "Choose an open purchase order.");
+      check(
+        !order.received && p.supplier && !p.archived,
+        "Choose an open purchase order.",
+      );
       const items = order.lines.map((l) => {
         const { name, unit, size, batch, barcode, price } = db.stock[l.key];
         return {
@@ -525,6 +840,7 @@ export function change(db, action, d) {
       const p = row(db.parties, d.party);
       check(
         !p.supplier &&
+          !p.archived &&
           d.cart &&
           typeof d.cart === "object" &&
           !Array.isArray(d.cart) &&
@@ -667,7 +983,9 @@ export function change(db, action, d) {
       const purchase = [];
       let total = 0;
       const supplier = d.purchase ? row(stage.parties, d.supplier) : null;
-      if (supplier) check(supplier.supplier, "Select a supplier.");
+      if (supplier)
+        check(supplier.supplier && !supplier.archived, "Select a supplier.");
+
       for (const item of d.items) {
         const ref = {
           name: text(item.name),
@@ -710,6 +1028,7 @@ export function change(db, action, d) {
         integer(total, 99999999999, 1);
         const paid = toPaisa(d.paid || 0);
         check(paid <= total, "Payment exceeds purchase cost.");
+        if (paid < total) ledgerGuard(stage, d.supplier);
         addEntry(stage, {
           name: supplier.name,
           note: "Purchase received",
@@ -827,7 +1146,19 @@ export function change(db, action, d) {
     default:
       throw Error("Unknown action.");
   }
-  if (["settle", "return", "reverse"].includes(action)) {
+  if (db.entries.length > previousCount) {
+    const entry = db.entries[0];
+    if (when && action !== "correct") entry.time = stamp;
+    if (["credit", "settle"].includes(action) && d.reference)
+      entry.reference = text(d.reference, 32);
+
+    if (entry.party != null && accounts(db)[entry.party].balance <= 0)
+      delete db.parties[entry.party].promise;
+  }
+  if (
+    db.entries.length > previousCount &&
+    ["settle", "return", "reverse", "balance", "office"].includes(action)
+  ) {
     const party = db.entries[0].party;
     if (db.parties[party]?.plans?.length) {
       const all = accounts(db);
@@ -880,6 +1211,9 @@ export function restore(file, name) {
     return {
       ...contact(p),
       ...partyFields(p, true),
+      ...(p.archived === true ? { archived: true } : {}),
+      ...(p.promise ? { promise: date(p.promise) } : {}),
+      ...(p.file ? { file: imageFile(p.file) } : {}),
       supplier: p.supplier,
       opening: integer(p.opening),
       created: timestamp(p.created ?? 0),
@@ -922,6 +1256,7 @@ export function restore(file, name) {
   for (const p of source.staff) {
     db.staff.push({
       ...staffFields(p, true),
+      ...(p.file ? { file: imageFile(p.file) } : {}),
       attendance: {},
       hours: {},
       overtime: {},
@@ -949,7 +1284,11 @@ export function restore(file, name) {
         qty: quantity(l.qty, l.unit),
         ...(l.discount ? { discount: integer(l.discount) } : {}),
         ...(l.taxRate
-          ? { taxRate: integer(l.taxRate, 10000), tax: integer(l.tax) }
+          ? {
+              taxRate: integer(l.taxRate, 10000),
+              tax: integer(l.tax),
+              ...(l.taxIncluded === true ? { taxIncluded: true } : {}),
+            }
           : {}),
         price: integer(l.price, 99999999999, 1),
       };
@@ -957,7 +1296,8 @@ export function restore(file, name) {
     for (const l of lines) {
       const base = extended(l.qty, l.price) - (l.discount || 0);
       check(
-        base >= 0 && (l.tax || 0) === percent(base, l.taxRate || 0),
+        base >= 0 &&
+          (l.tax || 0) === lineTax(base, l.taxRate || 0, l.taxIncluded),
         "Invalid discount or tax.",
       );
     }
@@ -978,6 +1318,14 @@ export function restore(file, name) {
       cash: integer(t.cash, 99999999999, -99999999999),
       delta: integer(t.delta, 99999999999, -99999999999),
     };
+    if (t.office != null)
+      v.office = integer(t.office, (source.office || []).length - 1);
+    if (t.corrects != null)
+      v.corrects = integer(t.corrects, source.entries.length, 1);
+    if (t.tender != null) {
+      check(t.bill);
+      v.tender = integer(t.tender, 99999999999, v.cash);
+    }
     if (t.category) v.category = text(t.category);
     if (t.next || t.repeats) {
       check(
@@ -1084,6 +1432,37 @@ export function restore(file, name) {
         v.purchase.reduce((n, l) => n + extended(l.qty, l.cost), 0) ===
           v.delta - v.cash,
       );
+    } else if (t.supplierReturn) {
+      v.supplierReturn = integer(t.supplierReturn, source.entries.length, 1);
+      v.index = integer(t.index, 49);
+      const original = source.entries[source.entries.length - v.supplierReturn];
+      check(
+        original.purchase &&
+          original.party === v.party &&
+          v.cash >= 0 &&
+          v.delta <= 0 &&
+          !v.wallet,
+      );
+      v.qty = quantity(t.qty, db.stock[original.purchase[v.index].key].unit);
+    } else if (t.adjustment) {
+      check(
+        v.party != null &&
+          [
+            "Advance",
+            "Discount",
+            "Write-off",
+            "Debit note",
+            "Credit note",
+          ].includes(t.adjustment),
+      );
+      check(t.adjustment === "Debit note" ? v.delta > 0 : v.delta < 0);
+      check(
+        t.adjustment === "Advance"
+          ? v.cash + (v.funds || 0) ===
+              (db.parties[v.party].supplier ? v.delta : -v.delta)
+          : !v.cash && !v.wallet,
+      );
+      v.adjustment = t.adjustment;
     } else if (t.returnOf) {
       check(!v.wallet && v.delta <= 0 && v.cash <= 0);
       v.returnOf = integer(t.returnOf, 999999999, 1);
@@ -1100,6 +1479,17 @@ export function restore(file, name) {
     return v;
   });
   db.entries.forEach((v, i) => {
+    if (v.office != null)
+      check(
+        [
+          "loan",
+          "repayment",
+          "approve",
+          "bank",
+          "confirm",
+          "collection",
+        ].includes(source.office[v.office]?.kind),
+      );
     if (v.repeats) {
       const index = db.entries.length - v.repeats,
         prev = db.entries[index];
@@ -1110,6 +1500,24 @@ export function restore(file, name) {
           prev.wallet === v.wallet &&
           prev.funds === v.funds &&
           (!v.next || v.next > prev.next),
+      );
+    }
+    if (v.supplierReturn) {
+      const original = db.entries[db.entries.length - v.supplierReturn],
+        line = original.purchase[v.index];
+      check(
+        db.entries.length - v.supplierReturn > i &&
+          !reversed.has(v.supplierReturn),
+      );
+      let left = line.qty;
+      for (const old of db.entries.slice(i + 1))
+        if (old.supplierReturn === v.supplierReturn && old.index === v.index)
+          left = moveQuantity(left, old.qty, true);
+      check(
+        extended(left, line.cost) -
+          extended(moveQuantity(left, v.qty, true), line.cost) ===
+          v.cash - v.delta,
+        "Check the returned quantity and amount.",
       );
     }
     if (v.returnOf) {
@@ -1182,6 +1590,19 @@ export function restore(file, name) {
       });
     }
   });
+  if (source.office) restoreOffice(db, source.office);
+  if (source.receipts) {
+    check(
+      typeof source.receipts === "object" &&
+        !Array.isArray(source.receipts) &&
+        JSON.stringify(source.receipts).length < 600000,
+    );
+    db.receipts = {};
+    for (const [number, file] of Object.entries(source.receipts)) {
+      check(String(integer(+number, db.entries.length, 1)) === number);
+      db.receipts[number] = imageFile(file);
+    }
+  }
   checkTotals(db);
   return db;
 }

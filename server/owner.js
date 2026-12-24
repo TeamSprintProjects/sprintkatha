@@ -65,6 +65,8 @@ function page(rows) {
 }
 function readRecord(row) {
   const item = JSON.parse(row.payload);
+  delete item.file;
+  delete item.share;
   if (item.cnic) item.cnic = "•••••-••••" + item.cnic.slice(-5);
   return { position: row.position, item };
 }
@@ -215,7 +217,7 @@ export async function ownerRead({ db, sql, data, access }) {
       `SELECT position,payload FROM records
          WHERE shop=? AND kind=? AND ${condition}
          AND EXISTS(SELECT 1 FROM shops WHERE id=? AND owner_id=?)
-         AND (?='' OR instr(lower(json_remove(payload,'$.cnic')),?)>0)
+         AND (?='' OR instr(lower(json_remove(payload,'$.cnic','$.file','$.share')),?)>0)
          ORDER BY position ${kind === "entries" ? "DESC" : "ASC"} LIMIT ? OFFSET ?`,
       shop,
       kind,
@@ -242,7 +244,10 @@ export async function ownerRead({ db, sql, data, access }) {
   );
   if (!shops[0]) throw missing();
   const info = shops[0];
-  info.profile = JSON.parse(info.profile || "{}");
+  const { office, receipts, catalogLink, ...profile } = JSON.parse(
+    info.profile || "{}",
+  );
+  info.profile = profile;
   const result = page(records);
   const movements = new Map(balances?.map((r) => [r.idx, r.movement]));
   const rows = result.rows.map(readRecord);

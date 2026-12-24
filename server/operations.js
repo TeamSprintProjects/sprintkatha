@@ -4,24 +4,34 @@ import { Problem, execute } from "./store.js";
 const stock =
   "name barcode sku qty unit size category batch brand cost supplier wholesale tax minimum expiry amount";
 const sale =
-  "cart party lineOptions redeem override digital wallet wholesale tax discount discountType";
+  "cart party lineOptions redeem override digital wallet wholesale tax taxIncluded discount discountType";
 const fields = {
+  catalogLink: "hash days phone",
+  share: "id hash days",
+  office: "kind values",
+  archive: "kind id archived",
+  bulk: "kind rows",
+  balance: "id amount type note wallet date",
+  correct: "number reason amount name date",
+  supplierReturn: "number index qty reason",
+  attachment: "kind id file",
+
   stock: "id " + stock,
   "stock-list": "items purchase supplier paid due reference",
-  sale: sale + " paid due",
+  sale: sale + " paid due tender",
   quote: sale,
   convert: "party id paid due override digital wallet",
   party:
     "id name phone address email cnic secondary city business tag limit earnRate terms amount supplier due",
-  credit: "id amount note due override",
-  settle: "id amount note due override wallet",
+  credit: "id amount note due override date reference",
+  settle: "id amount note due override wallet date reference",
   adjust: "id qty reason note",
   plan: "bill months first",
   repeat: "number next",
   transfer: "from to amount",
   utility: "wallet amount commission category name",
-  in: "wallet name amount category next reference documentDate",
-  out: "wallet name amount category next reference documentDate",
+  in: "wallet name amount category next reference documentDate date",
+  out: "wallet name amount category next reference documentDate date",
   edit: "name owner",
   profile: "name owner amount profile",
   create: "name owner amount profile",
@@ -88,7 +98,13 @@ function validateCommand(input, legacy) {
         throw new Problem(400, "Check the selected options.");
     }
   }
-  for (const key of ["override", "tax", "wholesale", "purchase"]) {
+  for (const key of [
+    "override",
+    "tax",
+    "taxIncluded",
+    "wholesale",
+    "purchase",
+  ]) {
     if (
       key in d &&
       typeof d[key] !== "boolean" &&

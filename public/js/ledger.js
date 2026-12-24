@@ -47,8 +47,8 @@ export function addEntry(db, fields) {
 }
 export function summary(db, now = Date.now()) {
   const all = accounts(db),
-    customers = all.filter((x) => !x.supplier),
-    suppliers = all.filter((x) => x.supplier);
+    customers = all.filter((x) => !x.supplier && !x.archived),
+    suppliers = all.filter((x) => x.supplier && !x.archived);
   const today = db.entries.filter((t) => dayKey(t.time) === dayKey(now));
   const incoming = sum(
     today.filter((t) => t.cash > 0),
@@ -66,13 +66,17 @@ export function summary(db, now = Date.now()) {
     customers,
     suppliers,
     overdue,
-    receivable: sum(customers, "balance"),
-    payable: sum(suppliers, "balance"),
+    receivable:
+      customers.reduce((n, p) => n + Math.max(0, p.balance), 0) +
+      suppliers.reduce((n, p) => n + Math.max(0, -p.balance), 0),
+    payable:
+      suppliers.reduce((n, p) => n + Math.max(0, p.balance), 0) +
+      customers.reduce((n, p) => n + Math.max(0, -p.balance), 0),
     cash: cash(db),
     incoming,
     outgoing,
     net: incoming - outgoing,
-    low: db.stock.filter(lowStock),
+    low: db.stock.filter((p) => !p.archived && lowStock(p)),
   };
 }
 export function history(db, days, now = Date.now()) {
@@ -137,7 +141,19 @@ export function sale(
     (!client && paid !== amount)
   )
     throw Error("Check the amount paid and choose a customer for credit.");
+  if (
+    client &&
+    paid < amount &&
+    db.office?.findLast((r) => r.kind === "contact" && +r.party === party)
+      ?.blocked === "yes"
+  )
+    throw Error("New credit is blocked for this account.");
   const payment = splitPayment(paid, options);
+  if (options.tender !== "" && options.tender != null) {
+    const tender = decimal(options.tender);
+    if (tender < payment.cash) throw Error("Cash tendered is too low.");
+    payment.tender = tender;
+  }
   const redeemed = decimal(options.redeem || 0) / 100;
   if (redeemed && (quote || !client || points(db, party) < redeemed))
     throw Error("Check the customer’s available points.");

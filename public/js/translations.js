@@ -2,6 +2,11 @@ import { toolLabels } from "./tool-labels.js";
 // English interface copy → Urdu, Pakistani Pashto.
 export const labels = {
   ...toolLabels,
+  "Encrypted backup": ["محفوظ بیک اپ", "کوډ شوی بیک اپ"],
+  "Search my books": ["میرے کھاتوں میں تلاش کریں", "زما په حسابونو کې لټون"],
+  "Save an encrypted copy of this business.": ["کاروبار کی محفوظ نقل بنائیں۔","د دې کاروبار خوندي کاپي جوړه کړئ."],
+  "Choose an interface language.": ["زبان منتخب کریں۔","ژبه وټاکئ."],
+  "Print or save your product list.": ["مصنوعات کی فہرست پرنٹ یا محفوظ کریں۔","د توکو لېست چاپ یا خوندي کړئ."],
   "Home": ["ہوم", "کور"],
   "Customers": ["گاہک", "پېرودونکي"],
   "Suppliers": ["سپلائرز", "سپلایران"],

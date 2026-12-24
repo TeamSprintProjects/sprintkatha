@@ -63,6 +63,7 @@ export function receipt(t, business, number, reversed, money) {
     </div>
     ${pair("Customer", esc(t.name))}
     ${items ? '<ul class="receipt-items">' + items + "</ul>" : ""}
+    ${t.lines?.some((l) => l.tax) ? pair("Tax", money(t.lines.reduce((a, l) => a + (l.tax || 0), 0))) : ""}
     <div class="receipt-total">${pair("Bill total", money(invoiceTotal(t)))}</div>
     ${pair("Paid at sale", money(t.cash + (t.funds || 0)))}${t.wallet ? pair(t.wallet, money(t.funds), true) + pair("Cash", money(t.cash)) : ""}
     ${pair("Added to khata", money(t.delta))}

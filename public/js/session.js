@@ -1,4 +1,4 @@
-import { change, createShop } from "./commands.js";
+import { change, createShop, restore } from "./commands.js";
 import { newBusiness } from "./ledger.js";
 
 // Keep the old snapshot untouched. It can contain personal entries made in
@@ -29,7 +29,9 @@ export function guest() {
 
 export function saveGuest(state, action, data) {
   const next = structuredClone(state);
-  if (action === "create") {
+  if (action === "import")
+    next.active = next.businesses.push(restore(data.file, data.name)) - 1;
+  else if (action === "create") {
     next.active = next.businesses.push(createShop(data)) - 1;
   } else if (action === "switch") next.active = data.index;
   else if (action === "hide") next.hidden = !next.hidden;

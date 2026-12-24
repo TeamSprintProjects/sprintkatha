@@ -1,3 +1,8 @@
+import { qr } from "./access.js";
+import { desk, prefKey } from "./desk.js";
+import { profileOf, latest } from "./office.js";
+import { protect } from "./screen-lock.js";
+import { openBackup } from "./encrypted.js";
 import { workspace, workspaceLinks } from "./workspace.js";
 import { outputDocument, printTools, permit } from "./documents.js";
 import * as queue from "./pending.js";
@@ -22,6 +27,7 @@ import {
   points,
   categories,
   invoiceTotal,
+  creditBills,
   payTypes,
   statuses,
   splitPayment,
@@ -36,7 +42,7 @@ import {
 import { productTitle, searchable, lowStock, moveQuantity } from "./units.js";
 import { billPrice, lineTotal } from "./pricing.js";
 import { billFilters, billRow, matchesBill, receipt } from "./bills.js";
-import { directory, toolPreview, moreMenu, findTool } from "./extras.js";
+import { directory, moreMenu, findTool } from "./extras.js";
 import { stockIndex } from "./extract.js";
 import { tools, scanButton } from "./scan-tools.js";
 import { DAY, dayKey, history, summary, toPaisa } from "./ledger.js";
@@ -465,7 +471,15 @@ const dueLabel = (p) =>
     ? tr("Due") + " " + shortDate(Date.parse(p.due + "T12:00:00+05:00"))
     : "";
 const openBalance = (p) =>
-  tr(p.balance ? (p.supplier ? "To pay" : "To receive") : "Settled");
+  tr(
+    p.balance < 0
+      ? "Advance"
+      : p.balance
+        ? p.supplier
+          ? "To pay"
+          : "To receive"
+        : "Settled",
+  );
 function partyRow(p, overdue = false) {
   const late = stats.overdue.includes(p);
   const sub = late
@@ -499,7 +513,7 @@ function transaction(t) {
   const split = t.bill && (t.funds || t.delta);
   const val = t.bill
     ? invoiceTotal(t)
-    : t.purchase
+    : t.purchase || t.supplierReturn
       ? t.delta - t.cash
       : t.returnOf
         ? t.cash + t.delta
@@ -697,7 +711,7 @@ function lists() {
   let rows = [];
   if (page === "customers" || page === "suppliers") {
     rows = stats[page]
-      .slice()
+      .filter((p) => !p.archived)
       .sort((a, b) =>
         filter === "Highest"
           ? b.balance - a.balance
@@ -710,7 +724,15 @@ function lists() {
       .filter(
         (p) =>
           match(
-            [p.name, p.phone, p.secondary, p.business, p.tag, p.city].join(" "),
+            [
+              p.name,
+              p.phone,
+              p.secondary,
+              p.business,
+              p.tag,
+              p.city,
+              profileOf(db, p.id).number,
+            ].join(" "),
             q,
           ) &&
           (filter === "All" ||
@@ -722,6 +744,11 @@ function lists() {
               p.due &&
               p.due < dayKey(Date.now()) &&
               p.balance)),
+      )
+      .sort(
+        (a, b) =>
+          Number(profileOf(db, b.id).favorite === "yes") -
+          Number(profileOf(db, a.id).favorite === "yes"),
       )
       .map((p) => partyRow(p));
   } else if (page === "bills") {
@@ -762,6 +789,7 @@ function lists() {
   } else if (page === "inventory") {
     rows = db.stock
       .map((p, i) =>
+        !p.archived &&
         match(searchable(p), q) &&
         (filter === "All" ||
           (filter === "Low stock" ? lowStock(p) : expiring(p)))
@@ -853,7 +881,7 @@ function listPage() {
       go("inventory-report", "Stock value & alerts") +
       go("labels", "QR labels");
     metrics = [
-      ["Products", db.stock.length],
+      ["Products", db.stock.filter((p) => !p.archived).length],
       ["Low stock", stats.low.length, "bad"],
       ["Retail value", money(stockMetrics(db.stock).retail)],
     ];
@@ -895,6 +923,9 @@ function otherPage(view) {
   if (page === "tools")
     return view
       ? toolDetail(view, {
+          db,
+          stats,
+          money,
           code: currencyCode(),
           hidden: state.hidden,
           metrics: overview(),
@@ -1080,6 +1111,7 @@ function clock() {
 let renderedDay;
 function render() {
   if (root.hidden) return;
+  protect(state);
   const view = selectedTool(location.hash);
   page = location.hash.startsWith("#tools/")
     ? "tools"
@@ -1322,7 +1354,10 @@ function partyForm(supplier, id) {
   );
 }
 function party(id) {
-  const p = stats.all[id];
+  const p = stats.all[id],
+    prefs = profileOf(db, id);
+  if (p.archived)
+    return show(p.name, go("desk:archive:parties:" + id, "Restore account"));
   const activity = db.entries
     .filter((t) => t.party === id)
     .map(transaction)
@@ -1354,7 +1389,7 @@ function party(id) {
         p.supplier ? "Add purchase" : "Give credit",
         "secondary",
       ) +
-      (p.balance
+      (p.balance > 0
         ? btn(
             "settle:" + id,
             p.supplier ? "Pay supplier" : "Receive cash",
@@ -1362,9 +1397,21 @@ function party(id) {
           )
         : "") +
       "</div>" +
+      (prefs.number ? pair("Account number", esc(prefs.number)) : "") +
+      (prefs.favorite ? pair("Favorite", "★") : "") +
+      (prefs.blocked ? pair("New credit", "Blocked") : "") +
+      (p.promise ? pair("Promise to pay", esc(p.promise)) : "") +
+      (prefs.note ? pair("Notes", esc(prefs.note)) : "") +
       go("party-edit:" + id, "Edit account") +
+      go("desk:new:contact:" + id, "Account preferences") +
+      go("desk:adjustment:" + id, "Advance or adjustment") +
+      go("desk:photo:parties:" + id, "Photo or document") +
+      (!p.supplier ? go("desk:shareLedger:" + id, "Share ledger") : "") +
+      (!p.balance ? go("desk:archive:parties:" + id, "Archive account") : "") +
       go("statement:" + id, "View statement") +
-      (p.balance && !p.supplier ? go("remind:" + id, "Payment reminder") : "") +
+      (p.balance > 0 && !p.supplier
+        ? go("remind:" + id, "Payment reminder")
+        : "") +
       (p.supplier ? go("order:" + id, "New purchase order") : "") +
       (p.orders || [])
         .map((o, i) =>
@@ -1411,8 +1458,14 @@ function partyEntry(id, settle) {
       pair(p.name, money(p.balance), true) +
       rupees() +
       field("Note (optional)", "note", 'maxlength="80"') +
+      field("Transaction date (optional)", "date", 'type="date"') +
+      field("Reference", "reference", 'maxlength="32"') +
       (settle
-        ? walletField(db, field)
+        ? walletField(
+            db,
+            field,
+            preference(prefKey(state, db, "defaults")) || "Cash",
+          )
         : dateField() +
           (!p.supplier && p.limit != null
             ? pair("Limit", money(p.limit)) + overrideBox()
@@ -1439,7 +1492,12 @@ function cashForm(incoming) {
         [...categories, ...db.entries.map((t) => t.category).filter(Boolean)],
         "Misc",
       ) +
-      walletField(db, field) +
+      walletField(
+        db,
+        field,
+        preference(prefKey(state, db, "defaults")) || "Cash",
+      ) +
+      field("Transaction date (optional)", "date", 'type="date"') +
       field("Invoice reference", "reference", 'maxlength="32"') +
       field("Document date", "documentDate", 'type="date"') +
       field("Repeat monthly from (optional)", "next", 'type="date"'),
@@ -1544,9 +1602,78 @@ function saleOptions() {
     wallet: value("wallet"),
     wholesale: $("#wholesale").checked,
     tax: $("#tax").checked,
+    taxIncluded: $("#taxIncluded").checked,
     discount: value("discount"),
     discountType: $("#discountType").value,
   };
+}
+let resumedKey = "";
+function heldKey() {
+  return prefKey(state, db, "held");
+}
+function holdBill() {
+  if (!Object.keys(cart).length) throw Error("Select a product first.");
+  if (
+    !resumedKey &&
+    sessionStorage.getItem(heldKey()) &&
+    !confirm("Replace the held bill in this tab?")
+  )
+    return;
+  const options = saleOptions();
+  billPrice(db.stock, cart, options);
+  sessionStorage.setItem(
+    heldKey(),
+    JSON.stringify({
+      cart,
+      billAccount,
+      options,
+      paid: $("#paid").value,
+      due: modal.querySelector('[name="due"]').value,
+      tender: modal.querySelector('[name="tender"]').value,
+    }),
+  );
+  modal.close();
+  message("Bill held in this tab");
+}
+function resumeBill() {
+  const held = JSON.parse(sessionStorage.getItem(heldKey()) || "null");
+  if (!held)
+    return show(
+      "Held bill",
+      empty("No bill held in this tab.") + go("bill", "New bill"),
+    );
+  if (
+    held.billAccount !== "" &&
+    (!db.parties[held.billAccount] || db.parties[held.billAccount].archived)
+  )
+    throw Error("Restore the account first.");
+  billPrice(db.stock, held.cart, held.options);
+  resumedKey = heldKey();
+  cart = held.cart;
+  billAccount = held.billAccount;
+  bill();
+  $("#billAccount").onchange({ target: $("#billAccount") });
+  const o = held.options;
+  for (const name of [
+    "wallet",
+    "digital",
+    "discount",
+    "redeem",
+    "due",
+    "tender",
+  ])
+    modal.querySelector('[name="' + name + '"]').value =
+      o[name] ?? held[name] ?? "";
+  for (const id of ["tax", "taxIncluded", "wholesale"])
+    $("#" + id).checked = !!o[id];
+  $("#discountType").value = o.discountType;
+  $("#paid").value = held.paid;
+  for (const [i, values] of Object.entries(o.lineOptions)) {
+    for (const n of ["discount", "rate"])
+      modal.querySelector('[name="' + n + i + '"]').value = values[n];
+    $("#discountType" + i).value = values.type;
+  }
+  billTotal();
 }
 function bill() {
   if (!db.stock.some((p) => p.qty > 0))
@@ -1611,13 +1738,14 @@ function bill() {
       items +
       `<details><summary>${tr("Prices, discount & tax")}</summary><label><input id="wholesale" type="checkbox">${tr("Use wholesale prices where available")}</label>` +
       reduction("") +
-      `<label><input id="tax" type="checkbox">${tr("Apply product tax after discounts")}</label></details>` +
+      `<label><input id="tax" type="checkbox">${tr("Apply product tax after discounts")}</label><label><input id="taxIncluded" type="checkbox">Prices already include tax</label></details>` +
       "<label>" +
       tr("Payment") +
       '<select id="billAccount"><option value="">' +
       tr("Cash · Walk-in customer") +
       "</option>" +
       stats.customers
+        .filter((p) => !p.archived)
         .map(
           (p) =>
             '<option value="' +
@@ -1649,10 +1777,14 @@ function bill() {
       ) +
       "</div>" +
       billPayments(db, field) +
+      field("Cash tendered (optional)", "tender", priceAttrs) +
       '<div id="total"></div>' +
       btn("quote", "Save customer quote", "secondary") +
+      btn("hold", "Hold bill", "secondary") +
       btn("record", "Save bill", "primary"),
   );
+  for (const el of modal.querySelectorAll("[data-product]"))
+    el.hidden = !!db.stock[el.dataset.product].archived;
   $("#billAccount").value = billAccount;
   $("#billAccount").onchange = (e) => {
     billAccount = e.target.value;
@@ -1669,10 +1801,9 @@ function bill() {
   };
   $("#posSearch").oninput = (e) => {
     for (const el of modal.querySelectorAll("[data-product]"))
-      el.hidden = !match(
-        searchable(db.stock[el.dataset.product]),
-        e.target.value,
-      );
+      el.hidden =
+        !!db.stock[el.dataset.product].archived ||
+        !match(searchable(db.stock[el.dataset.product]), e.target.value);
   };
   for (const el of modal.querySelectorAll(
     'input:not([type="search"]),select:not(#billAccount)',
@@ -1685,6 +1816,14 @@ function bill() {
       }
       billTotal();
     };
+  $("#taxIncluded").onchange = () => {
+    if ($("#taxIncluded").checked) $("#tax").checked = true;
+    billTotal();
+  };
+  $("#tax").onchange = () => {
+    if (!$("#tax").checked) $("#taxIncluded").checked = false;
+    billTotal();
+  };
   billTotal();
 }
 function billTotal() {
@@ -1701,7 +1840,14 @@ function billTotal() {
         "Line total",
         money(lineTotal(line)),
       );
-    $("#total").innerHTML = pair("Bill total", money(total));
+    const tax = lines.reduce((n, l) => n + (l.tax || 0), 0);
+    const discount = lines.reduce((n, l) => n + (l.discount || 0), 0);
+    $("#total").innerHTML =
+      (discount ? pair("Discount", money(discount)) : "") +
+      (tax
+        ? pair("Before tax", money(total - tax)) + pair("Tax", money(tax))
+        : "") +
+      pair("Bill total", money(total));
     if (billAccount !== "") {
       const paid = toPaisa($("#paid").value);
       const redeem = Number($("#modal [name=redeem]").value);
@@ -1718,6 +1864,12 @@ function billTotal() {
       $("#total").innerHTML +=
         pair("Cash portion", money(payment.cash)) +
         pair(payment.wallet, money(payment.funds), true);
+    const tender = modal.querySelector('[name="tender"]').value;
+    if (tender) {
+      const change = toPaisa(tender) - payment.cash;
+      if (change < 0) throw Error("Cash tendered is too low.");
+      $("#total").innerHTML += pair("Cash change", money(change));
+    }
     valid = total > 0;
   } catch (e) {
     $("#error").textContent = tr(e.message);
@@ -1735,6 +1887,49 @@ function billTotal() {
       (cart[i] || 0) >= p.qty;
   });
 }
+function invoiceActions(t) {
+  const biz = latest(db, "business") || {};
+  const due = t.delta
+    ? creditBills(db, stats.all, dayKey(Date.now())).find(
+        (x) => x.t.bill === t.bill,
+      )?.rest || 0
+    : 0;
+  const no = (biz.prefix || "#") + t.bill;
+  const text = [
+    db.name,
+    "Invoice " + no + " · " + dayKey(t.time),
+    t.name,
+    ...(t.lines || []).map(
+      (l) =>
+        productTitle(l) +
+        " × " +
+        l.qty +
+        " · " +
+        (lineTotal(l) / 100).toFixed(2),
+    ),
+    currencyCode() + " " + (invoiceTotal(t) / 100).toFixed(2),
+    "Due " + (due / 100).toFixed(2),
+    biz.terms || "",
+    due && biz.payment ? biz.payment : "",
+  ].join("\n");
+  return (
+    pair("Invoice", esc(no)) +
+    pair("Remaining on this bill", money(due)) +
+    (biz.payment && due > 0
+      ? '<canvas class="scan-qr" id="paymentQR" aria-label="Payment QR"></canvas>' +
+        pair("Payment link", esc(biz.payment))
+      : "") +
+    (biz.terms ? pair("Terms", esc(biz.terms)) : "") +
+    (biz.registration ? pair("Registration", esc(biz.registration)) : "") +
+    '<div class="inline"><a class="share" target="_blank" rel="noopener noreferrer" href="https://wa.me/?text=' +
+    encodeURIComponent(text) +
+    '">WhatsApp</a><a class="share" href="mailto:?subject=' +
+    encodeURIComponent("Invoice " + no) +
+    "&amp;body=" +
+    encodeURIComponent(text) +
+    '">Email</a></div>'
+  );
+}
 function details(i) {
   const t = db.entries[i];
   const reversed = isReversed(t);
@@ -1743,7 +1938,7 @@ function details(i) {
     ? receipt(t, db.name, number, reversed, money)
     : '<div class="big">' +
       money(
-        t.purchase
+        t.purchase || t.supplierReturn
           ? t.delta - t.cash
           : t.returnOf || (t.reverses && t.method === "Split")
             ? invoiceTotal(t)
@@ -1785,6 +1980,26 @@ function details(i) {
   show(
     t.bill ? tr("Bill #") + t.bill : entryLabel(t),
     content +
+      go(
+        "desk:photo:entries:" + number,
+        db.receipts?.[number] ? "View receipt image" : "Attach receipt image",
+      ) +
+      (t.tender != null
+        ? pair("Cash tendered", money(t.tender)) +
+          pair("Cash change", money(t.tender - t.cash))
+        : "") +
+      (t.bill && !reversed && !state.hidden ? invoiceActions(t) : "") +
+      (!reversed &&
+      !t.reverses &&
+      !t.next &&
+      !t.repeats &&
+      t.office == null &&
+      ["Cash in", "Cash out"].includes(t.note)
+        ? go("desk:correct:" + number, "Correct entry")
+        : "") +
+      (t.bill && t.lines && !state.hidden
+        ? go("duplicate:" + i, "Copy items to new bill at current prices")
+        : "") +
       (t.bill && t.lines && !reversed
         ? go("return:" + t.bill, "Return items")
         : "") +
@@ -1796,8 +2011,17 @@ function details(i) {
         ? go("entry:" + (db.entries.length - t.reverses), "View original entry")
         : reversed
           ? ""
-          : go("reverse:" + i, "Reverse entry")),
+          : t.office != null
+            ? go("desk:view:" + t.office, "View linked record")
+            : t.supplierReturn
+              ? ""
+              : go("reverse:" + i, "Reverse entry")),
   );
+  const canvas = modal.querySelector("#paymentQR");
+  if (canvas)
+    void qr(canvas, latest(db, "business").payment).catch(() =>
+      canvas.remove(),
+    );
 }
 function search() {
   show(
@@ -1912,6 +2136,7 @@ function statement(id, from = "", to = "9999-12-31") {
       (t) => t.party === id && dayKey(t.time) >= from && dayKey(t.time) <= to,
     )
     .reverse()
+    .sort((a, b) => a.time - b.time)
     .map((t) => {
       balance += t.delta;
       increased += Math.max(0, t.delta);
@@ -1946,7 +2171,7 @@ function remind(id) {
   if (state.hidden) return error("Show balances before sharing a reminder.");
   const p = stats.all[id];
   const total = tr(unit()) + " " + currency.format(p.balance / 100);
-  const number = (p.phone || "")
+  const number = (profileOf(db, id).whatsapp || p.phone || "")
     .replace(/\D/g, "")
     .replace(/^00/, "")
     .replace(/^0/, "92");
@@ -1990,6 +2215,7 @@ function remind(id) {
       `<label>${tr("Message")}<textarea dir="auto" id="reminder" maxlength="1000" rows="5"></textarea></label>` +
       (number ? pair("Recipient", "+" + esc(number)) : "") +
       `<a id="waReminder" class="primary share" target="_blank" rel="noopener noreferrer">${tr("Open WhatsApp")}</a>` +
+      (p.email ? '<a id="emailReminder" class="link">Open email</a>' : "") +
       (number ? `<a id="smsReminder" class="link">${tr("Open SMS")}</a>` : "") +
       go("copy-reminder", "Copy message"),
   );
@@ -1998,15 +2224,30 @@ function remind(id) {
   message.oninput = () => {
     const body = encodeURIComponent(message.value);
     $("#waReminder").href = "https://wa.me/" + number + "?text=" + body;
+    if (p.email)
+      $("#emailReminder").href =
+        "mailto:" +
+        encodeURIComponent(p.email) +
+        "?subject=Statement&body=" +
+        body;
     if (number) $("#smsReminder").href = "sms:+" + number + "?body=" + body;
   };
 
   select.onchange = () => {
-    message.value = notes[select.value];
+    const link = latest(db, "business")?.payment;
+    message.value = p.supplier
+      ? "Hello " +
+        p.name +
+        ", our payable balance is " +
+        total +
+        ". Please confirm the balance."
+      : notes[select.value] + (link ? "\n" + link : "");
     message.oninput();
   };
   select.onchange();
-  for (const el of modal.querySelectorAll("#waReminder,#smsReminder"))
+  for (const el of modal.querySelectorAll(
+    "#waReminder,#smsReminder,#emailReminder",
+  ))
     el.addEventListener("click", (e) => {
       if (
         state.hidden ||
@@ -2221,18 +2462,26 @@ function historyHome() {
   window.history.replaceState(null, "", "#home");
   refresh();
 }
-function importForm() {
+function importForm(encrypted = false) {
   if (state.hidden) return message("Show balances before importing.");
   show(
     tr("Import records"),
-    `<p>${tr("Choose a Sprint Katha JSON export. This creates a separate business and leaves existing records intact.")}</p><label>${tr("Backup file")}<input id="backup" type="file" accept=".json,application/json"></label>`,
+    encrypted
+      ? field("Passphrase", "password", 'type="password" autocomplete="off"') +
+          '<label>Choose encrypted backup<input id="backup" type="file" accept=".sk"></label>'
+      : `<p>${tr("Choose a Sprint Katha JSON export. This creates a separate business and leaves existing records intact.")}</p><label>${tr("Backup file")}<input id="backup" type="file" accept=".json,application/json"></label>`,
   );
   $("#backup").onchange = async (e) => {
     const file = e.target.files[0];
     if (!file) return;
-    if (file.size > 1500000) return error("Choose a backup under 1.5 MB.");
+    if (file.size > (encrypted ? 2100000 : 1500000))
+      return error("Backup exceeds the size limit.");
     try {
-      const data = JSON.parse(await file.text());
+      const secret = encrypted
+        ? modal.querySelector('[name="password"]').value
+        : "";
+      const raw = JSON.parse(await file.text());
+      const data = encrypted ? await openBackup(raw, secret) : raw;
       const shop = restore(data),
         totals = summary(shop);
       if (!modal.open || !e.target.isConnected) return;
@@ -2253,7 +2502,12 @@ function importForm() {
           ),
       );
     } catch {
-      error("Choose a valid Sprint Katha business backup.");
+      e.target.value = "";
+      error(
+        encrypted
+          ? "Incorrect passphrase or invalid backup."
+          : "Choose a valid Sprint Katha business backup.",
+      );
     }
   };
 }
@@ -2313,6 +2567,7 @@ function staffDetails(index) {
       (person.phone ? pair("Phone", esc(person.phone)) : "") +
       pair("Total paid", money(payments.reduce((n, t) => n - t.cash, 0))) +
       go("staff-edit:" + id, "Edit staff") +
+      go("desk:photo:staff:" + id, "Photo or document") +
       go("payroll:" + id, "Calculate payslip") +
       '<div class="inline">' +
       btn("attendance:" + id, "Attendance", "secondary") +
@@ -2585,6 +2840,10 @@ async function route(action) {
     case "contacts-file":
       return scanTools().file(b === "supplier", !!b);
     case "scan":
+      if (b === "bill" && !$("#posSearch")) {
+        await route("bill");
+        if (!$("#posSearch")) return;
+      }
       return scanTools().scan(b);
     case "close":
       return modal.close();
@@ -2651,7 +2910,58 @@ async function route(action) {
       if ($("#kit-search")) return $("#kit-search").focus();
       return findTool(show);
     case "preview":
-      return toolPreview(b, show);
+      return route(
+        {
+          vault: "desk:privateExport",
+          check: "scan:stock",
+          translate: "desk:lang",
+          brand: "setup",
+          shop: "desk:catalog",
+          helper: "desk:insight",
+        }[b] || "tools",
+      );
+    case "desk":
+      if (state.hidden && b !== "lang")
+        return error("Show balances to continue.");
+      return desk(action.split(":").slice(1), {
+        db,
+        stats,
+        state,
+        show,
+        form,
+        field,
+        rupees,
+        money,
+        download,
+        error,
+        update,
+        route,
+        transaction,
+        modal,
+        importForm,
+        resume: resumeBill,
+      });
+    case "hold":
+      return holdBill();
+    case "duplicate": {
+      if (state.hidden) return error("Show balances to continue.");
+      const t = db.entries[i];
+      const selection = Object.fromEntries(t.lines.map((l) => [l.key, l.qty]));
+      billPrice(db.stock, selection);
+      resumedKey = "";
+      cart = selection;
+      billAccount =
+        t.party != null && !db.parties[t.party].archived ? String(t.party) : "";
+      bill();
+      $("#billAccount").onchange({ target: $("#billAccount") });
+      $("#tax").checked = t.lines.some((l) => l.taxRate);
+      $("#taxIncluded").checked = t.lines.some((l) => l.taxIncluded);
+      billTotal();
+      message(
+        "Check current prices, discounts, tax and payments before saving.",
+      );
+      return;
+    }
     case "new-plan":
       return screens().newPlan();
     case "schedule":
@@ -2696,12 +3006,16 @@ async function route(action) {
       return screens().utility();
     case "quote-view":
       return screens().quote(i, +c);
-    case "quote":
-      return update(
+    case "quote": {
+      const ok = await update(
         "quote",
         { cart, ...saleOptions(), party: +billAccount },
         "Quote saved to customer",
       );
+      if ((ok || queue.pendingInfo()?.action === "quote") && resumedKey)
+        sessionStorage.removeItem(resumedKey);
+      return ok;
+    }
     case "return":
       return screens().returnForm(i);
     case "khata":
@@ -2730,7 +3044,8 @@ async function route(action) {
         update("seen", { count: stats.low.length + stats.overdue.length });
       return show(
         tr(a === "alerts" ? "Notifications" : "Reminders"),
-        stats.overdue.map((p) => partyRow(p, true)).join("") +
+        go("desk:watch", "Notification center") +
+          stats.overdue.map((p) => partyRow(p, true)).join("") +
           upcoming(db)
             .filter((r) => r.due <= dayKey(Date.now() + 3 * DAY))
             .map(upcomingRow)
@@ -2765,6 +3080,7 @@ async function route(action) {
     case "product":
       return stockForm(i);
     case "bill":
+      resumedKey = "";
       cart = {};
       billAccount = "";
       return bill();
@@ -2781,18 +3097,23 @@ async function route(action) {
       );
       if (!cart[i]) delete cart[i];
       return billTotal();
-    case "record":
-      return update(
+    case "record": {
+      const ok = await update(
         "sale",
         {
           cart,
           ...saleOptions(),
+          tender: modal.querySelector('[name="tender"]').value,
           party: billAccount === "" ? null : +billAccount,
           paid: billAccount === "" ? null : $("#paid").value,
           due: billAccount === "" ? "" : $('[name="due"]').value,
         },
         "Bill saved",
       );
+      if ((ok || queue.pendingInfo()?.action === "sale") && resumedKey)
+        sessionStorage.removeItem(resumedKey);
+      return ok;
+    }
     case "reverse": {
       if (state.hidden)
         return error("Show balances before reversing an entry.");

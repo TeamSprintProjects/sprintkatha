@@ -141,6 +141,50 @@ const js = buildSync({
         .data.version,
       1,
     );
+    const groupKey = crypto.randomUUID();
+    const values = {
+      group: "Trip",
+      name: "Fare",
+      payer: "A",
+      amount: "10",
+      members: "A,B",
+      date: "2026-01-01",
+      split: "Equal",
+    };
+    const expense = () =>
+      write(3, "office", { kind: "expense", values }, groupKey);
+    const response = await expense();
+    assert.equal(response.status, 200);
+    assert.deepEqual((await expense()).body, response.body);
+    assert.equal((await read()).body.shop.office.length, 1);
+    assert.equal(
+      (await write(4, "party", { name: "A", amount: "30", supplier: false }))
+        .status,
+      200,
+    );
+    const token = "1".repeat(64);
+    assert.equal(
+      (await write(5, "share", { id: 0, hash: hash(token), days: 1 })).status,
+      200,
+    );
+    const link = { shop, id: 0, token };
+    const view = await call("statement", link);
+    assert.equal(view.status, 200, JSON.stringify(view.body));
+    assert.equal(view.body.balance, 3000);
+    assert.equal(
+      (await call("statement", { ...link, reply: "Acknowledged", revision: 6 }))
+        .status,
+      200,
+    );
+    assert.equal(
+      (await read()).body.shop.parties[0].share.reply.status,
+      "Acknowledged",
+    );
+    assert.equal(
+      (await write(7, "share", { id: 0, hash: "", days: 0 })).status,
+      200,
+    );
+    assert.equal((await call("statement", link)).status, 404);
     console.log(
       "D1 Pages Function transactions, revision, idempotent retry, last-unit race, draft key, exports and history passed",
     );

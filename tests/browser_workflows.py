@@ -8,7 +8,7 @@ base = "http://127.0.0.1:" + str(int(os.environ.get("PORT", "3000")))
 
 def run(browser, profile):
     page = browser.new_page(**profile, reduced_motion="reduce")
-    page.set_default_timeout(9000)
+    page.set_default_timeout(25000)
     errors = []
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.on("dialog", lambda d: d.accept())

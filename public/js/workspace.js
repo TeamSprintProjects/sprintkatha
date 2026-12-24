@@ -60,9 +60,9 @@ export async function workspace(action, offset, { state, db, show, modal }) {
         ) +
         "</p>" +
         go("export", "Download records (JSON)") +
-        (state.user
-          ? go("import", "Import records")
-          : go("welcome", "Sign in")) +
+        go("desk:privateExport", "Encrypted backup") +
+        go("desk:privateImport", "Restore encrypted backup") +
+        go("import", "Import records") +
         go("privacy-policy", "Privacy policy"),
     );
   }
