@@ -1,3 +1,4 @@
+import { suggestItems } from "./catalog.js";
 import { billFilters, billRow, matchesBill, receipt } from "./bills.js";
 import { stockIndex } from "./extract.js";
 import { tools, scanButton } from "./scan-tools.js";
@@ -1088,7 +1089,8 @@ function stockForm(id) {
     (item ? "" : scanButton("stock", "Scan label or invoice")) +
       (item
         ? pair(item.name, item.qty + " in stock")
-        : textField("Product name")) +
+        : textField("Product name") +
+          '<div class="stock-catalog"><label>Suggested items by category<select></select></label><div class="suggestions" role="group" aria-label="Product suggestions"></div></div>') +
       field(
         "Barcode or SKU (optional)",
         "barcode",
@@ -1107,6 +1109,13 @@ function stockForm(id) {
     item ? "Update stock" : "Add product",
     (d) => update("stock", { ...d, id }, "Stock updated"),
   );
+  if (!item)
+    suggestItems(
+      $("#modal .stock-catalog"),
+      db.profile?.type,
+      db.stock,
+      $('#modal input[name="name"]'),
+    );
 }
 function bill() {
   if (!db.stock.some((p) => p.qty > 0))

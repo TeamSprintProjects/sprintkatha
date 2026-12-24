@@ -233,7 +233,7 @@ export function textReader(language, progress) {
       worker = await Tesseract.createWorker(language, 1, {
         workerBlobURL: false,
         workerPath: root + "worker.min.js",
-        corePath: root + "tesseract-core-lstm.wasm.js",
+        corePath: root + "tesseract-core-lstm.js",
         langPath: root,
         logger: (m) => {
           if (!stopped && m.status === "recognizing text")
@@ -246,14 +246,31 @@ export function textReader(language, progress) {
         return;
       }
     }
+    const input = alternate ? canvas : documentImage(canvas);
     const { data } = await worker.recognize(
-      alternate ? canvas : documentImage(canvas),
+      input,
       {
         tessedit_pageseg_mode: alternate ? "11" : "6",
         rotateAuto: !alternate,
       },
+      { text: true, blocks: true },
     );
-    return { text: data.text.trim(), confidence: data.confidence };
+    const lines = [];
+    for (const block of data.blocks || [])
+      for (const paragraph of block.paragraphs || [])
+        for (const line of paragraph.lines || []) {
+          const box = line.bbox;
+          if (!box || !line.text?.trim()) continue;
+          lines.push({
+            text: line.text.trim(),
+            confidence: line.confidence,
+            x: box.x0 / input.width,
+            y: box.y0 / input.height,
+            width: (box.x1 - box.x0) / input.width,
+            height: (box.y1 - box.y0) / input.height,
+          });
+        }
+    return { text: data.text.trim(), confidence: data.confidence, lines };
   }
   function close() {
     if (stopped) return;

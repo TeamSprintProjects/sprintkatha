@@ -52,16 +52,31 @@ export function tools({
       "Review the detected fields before saving. " +
       (user ? "Account business." : "Saved on this browser only.");
   }
-  function contact(data, supplier, existing = false) {
+  function contact(
+    data,
+    supplier,
+    existing = false,
+    include = preference("cnic") === "on",
+  ) {
     if (!existing) partyForm(supplier);
     const target = $("#modal form");
     if (!target) return;
+    // A second scan of the address side can supplement the current draft.
+    if (
+      existing &&
+      data.address &&
+      !data.name &&
+      !data.phone &&
+      !data.email &&
+      !data.cnic
+    )
+      return fill({ address: data.address });
     for (const name of ["name", "phone", "email", "address", "cnic"]) {
       const input = target.elements.namedItem(name);
       if (input) input.value = "";
     }
     $("#error").textContent = "";
-    const include = preference("cnic") === "on";
+
     fill({
       name: data.name,
       email: data.email,
@@ -71,7 +86,7 @@ export function tools({
     });
     if (data.cnic && !include)
       $("#modal form .quiet").textContent =
-        "CNIC detected. Number excluded by your privacy settings. Check the name and contact details.";
+        "CNIC detected. Number excluded for this scan. Check the name and contact details.";
     if (target.elements.namedItem("amount") && data.phone) {
       const key = data.phone.replace(/\D/g, "").slice(-10);
       const known = db.parties.findIndex(
@@ -252,30 +267,6 @@ export function tools({
       barcode: db.stock[id]?.barcode || data.barcode,
     });
   }
-  function receipt(data) {
-    show(
-      "Review bill",
-      pair("Business", esc(data.name || "Not detected")) +
-        pair(
-          "Total",
-          hidden
-            ? "Hidden"
-            : data.amount
-              ? esc(label + " " + data.amount)
-              : "Check amount",
-        ) +
-        pair("Items found", data.items.length) +
-        '<div class="inline"><button id="receipt-in" class="secondary">Cash in</button><button id="receipt-out" class="secondary">Cash out</button></div>' +
-        '<button id="receipt-stock" class="primary">Add to stock</button><p class="notice">Choose what to record. You’ll review the details next.</p>',
-    );
-    for (const side of ["in", "out"])
-      $("#receipt-" + side).onclick = () => {
-        cashForm(side === "in");
-        fill({ amount: data.amount, name: data.name });
-      };
-    $("#receipt-stock").onclick = () =>
-      data.items.length ? lines(data) : product({ name: "", qty: "1" });
-  }
   function scan(target = "auto") {
     const mode =
       {
@@ -289,45 +280,30 @@ export function tools({
     camera({
       mode,
       target,
+      hidden,
       validate: (data) => {
         if (target === "bill" && stockIndex(db.stock, data) < 0)
           return "Unknown product. Scan another item or add this barcode in Inventory.";
-        if (
-          data.kind === "cnic" &&
-          !data.name &&
-          !data.phone &&
-          !data.email &&
-          !data.address &&
-          preference("cnic") !== "on"
-        )
-          return "CNIC numbers are excluded in Special settings. Include the name in the scan.";
       },
-      accept: (data, selected) => {
+      accept: (data, destination, includeID) => {
         if (data.kind === "pair") return approve(data.id);
-        if (["in", "out", "party"].includes(target)) {
-          if (!data.amount)
-            return error(
-              "No total detected. Try another image or enter the amount.",
-            );
+        if (destination === "bill") return addToCart(data);
+        if (destination === "stock")
+          return data.kind === "receipt" ? lines(data) : product(data);
+        if (data.kind === "receipt") {
+          if (target === "auto") cashForm(destination === "in");
           return fill({
             amount: data.amount,
             name: data.name,
             note: data.name,
           });
         }
-        if (target === "bill") return addToCart(data);
-        if (target === "customer" || target === "supplier") {
-          if (!["contact", "cnic"].includes(data.kind))
-            return error("Scan a contact, business card or CNIC.");
-          return contact(data, target === "supplier", true);
-        }
-        if (data.kind === "receipt") {
-          if ((target === "stock" || selected === "stock") && data.items.length)
-            return lines(data);
-          return receipt(data);
-        }
-        if (selected === "stock" || data.kind === "stock") return product(data);
-        contact(data, false);
+        contact(
+          data,
+          destination === "supplier",
+          target === "supplier" || target === "customer",
+          includeID,
+        );
       },
     });
   }

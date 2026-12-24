@@ -117,6 +117,11 @@ function receiptLines(lines) {
       continue;
     const m =
       line
+        .match(
+          /^(\d{1,5})\s*[x×*]\s*([\p{L}].{1,47}?)\s+([\d,.]+)\s+[\d,.]+$/iu,
+        )
+        ?.map((v, i, a) => (i === 1 ? a[2] : i === 2 ? a[1] : v)) ||
+      line
         .match(/^(\d{1,5})\s+([\p{L}].{1,47}?)\s+([\d,.]+)\s+[\d,.]+$/u)
         ?.map((v, i, a) => (i === 1 ? a[2] : i === 2 ? a[1] : v)) ||
       line.match(
@@ -126,7 +131,7 @@ function receiptLines(lines) {
         .match(/^(\d{1,5})\s*[x×*]\s*(.+?)\s+([\d,.]+)$/i)
         ?.map((s, i, a) => (i === 1 ? a[2] : i === 2 ? a[1] : s));
     if (
-      /^(?:کل رقم|میزان)|(?:\+?92[ -]?|0)3\d{2}[ -]?\d{3}[ -]?\d{4}\b/.test(
+      /^(?:کل رقم|میزان|[*#|])|(?:\+?92[ -]?|0)3\d{2}[ -]?\d{3}[ -]?\d{4}\b/.test(
         line,
       )
     )
@@ -147,12 +152,21 @@ function receiptLines(lines) {
 function totalAmount(lines) {
   let best = "",
     rank = 0;
-  for (const line of lines) {
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i].replace(/^[*#| \t]+|[*|]+$/g, "").trim();
+    // Narrow receipts sometimes place the amount below the total label.
+    if (
+      /(?:total|due|amount|payable|paid|کل رقم|میزان)[\s:=-]*(?:rs\.?|pkr)?[\s:=-]*$/i.test(
+        line,
+      ) &&
+      /^(?:(?:rs\.?|pkr)\s*)?[\d,.]+(?:\/-)?$/i.test(lines[i + 1] || "")
+    )
+      line += " " + lines[i + 1];
     const match = line.match(
-      /^(grand\s*total|net\s*(?:total|amount|payable)|total(?:\s+(?:amount|due|payable))?|amount\s*(?:due|paid|payable)|balance\s*due|کل رقم|میزان)[\s:=.-]*(?:(?:rs\.?|pkr|usd|aed|sar|eur|gbp|[$£€])[\s:=-]*)?([\d,.]+)(?!\s+\d)(?=\s|\/-?$|$)/i,
+      /^(grand\s*total|bill\s*total|net\s*(?:total|amount|payable)|total(?:\s+(?:amount|due|payable))?|amount\s*(?:due|paid|payable)|balance\s*due|کل رقم|میزان)[\s:=.-]*(?:(?:rs\.?|pkr|usd|aed|sar|eur|gbp|[$£€])[\s:=-]*)?([\d,.]+)(?!\s+\d)(?=\s|\/-?$|$)/i,
     );
     if (!match) continue;
-    const priority = /^(?:grand|net|کل رقم|میزان)/i.test(match[1])
+    const priority = /^(?:grand|bill|net|کل رقم|میزان)/i.test(match[1])
       ? 3
       : /^(?:amount\s*paid|balance)/i.test(match[1])
         ? 1
@@ -249,22 +263,34 @@ export function extract(raw, format = "text", mode = "auto") {
       /(?:tel|cell|mob(?:ile)?|phone|whatsapp)\b[ \t:.-]*(\+?[\d ()-]{7,20})/i,
     )?.[1];
   const email = s.match(/[\w.+-]+@[\w.-]+\.[a-z]{2,}/i)?.[0];
-  const address = s.match(/^(?:address|addr|پتہ)[ \t:.-]+(.+)$/im)?.[1];
-  const label = s
+  const address = lines
+    .join("\n")
     .match(
-      /^(?:full name|name|نام)(?:[ \t:.-]*\r?\n|[ \t:.-]+)[ \t]*([^\n\r]+)/im,
+      /^(?:(?:present|permanent|current|postal)\s+)?(?:address|addr|پتہ|پتا)(?:[ \t:.-]*\n|[ \t:.-]+)([^\n]+)/im,
+    )?.[1]
+    ?.trim();
+  const label = lines
+    .join("\n")
+    .match(
+      /^(?:full name|name(?:[ \t]+نام)?|نام)(?:[ \t:.-]*\r?\n|[ \t:.-]+)[ \t]*([^\n\r]+)/im,
     )?.[1]
     ?.trim();
   const first = lines.find(
     (l) =>
       /[\p{L}]{2}/u.test(l) &&
-      !/@|^(?:tel|cell|mob|phone|whatsapp|email|address|invoice|receipt|total|sub.?total|grand total|net (?:amount|payable|total)|amount|cash\b|balance|change\b|paid\b|tax\b|gst\b|discount|cnic|identity|pakistan|islamic|national|father|date|gender|country|www\.|name\b|sku\b|barcode|price\b|mrp\b|qty\b|quantity|pkr\b|rs\b|کل رقم|میزان)/i.test(
+      !/@|^(?:tel|cell|mob|phone|whatsapp|email|address|addr\b|(?:present|permanent|current|postal)\s+address|پتہ|پتا|invoice|receipt|bill\s*(?:no|#|total)|qty\b|description\s+qty|item\s+(?:name|qty)|receipt|total|sub.?total|grand total|net (?:amount|payable|total)|amount|cash\b|balance|change\b|paid\b|tax\b|gst\b|discount|cnic|identity|pakistan|islamic|national|smart national|father|husband|date|gender|country|signature|holder|nadra|www\.|name\b|sku\b|barcode|price\b|mrp\b|qty\b|quantity|pkr\b|rs\b|کل رقم|میزان)/i.test(
         l,
       ),
   );
-  const name = label
-    ?.replace(/[ \t]+(?:father|phone|tel|mob(?:ile)?|cnic)\b.*/i, "")
-    .trim();
+  const name =
+    /^(?:father|husband|gender|identity|date of|country of|cnic)\b/i.test(label)
+      ? ""
+      : label
+          ?.replace(
+            /[ \t]+(?:father|husband|phone|tel|mob(?:ile)?|cnic)\b.*/i,
+            "",
+          )
+          .trim();
   if (identity) {
     return {
       ...person({ name: name || first, phone: tel, email, address }),
@@ -346,4 +372,62 @@ export function stockIndex(stock, { barcode, name }) {
           p.name.toLowerCase() === name.toLowerCase(),
       )
     : -1;
+}
+
+// Prefer invoices where the recognized rows reconcile. A discrepancy
+// triggers another read, never an automatic change to a price or quantity.
+export function itemsMatchTotal(data) {
+  if (data.kind !== "receipt" || !data.items.length || !data.amount)
+    return null;
+  const minor = (value) => Math.round(Number(value) * 100);
+  if (data.items.some((item) => !item.amount)) return false;
+  return (
+    data.items.reduce(
+      (sum, item) => sum + Number(item.qty) * minor(item.amount),
+      0,
+    ) === minor(data.amount)
+  );
+}
+
+// A strong page average can hide a weak name or a missing total.
+export function checkReading(data, output) {
+  if (!data || output.confidence < 75) return true;
+  if (data.kind === "cnic") {
+    return (
+      !data.name ||
+      output.lines.some(
+        (line) =>
+          line.confidence < 90 &&
+          (line.text.includes(data.name) ||
+            line.text
+              .replace(/\D/g, "")
+              .includes(data.cnic.replace(/\D/g, ""))),
+      )
+    );
+  }
+  if (data.kind === "receipt")
+    return (
+      !data.amount ||
+      itemsMatchTotal(data) === false ||
+      (!data.items.length && /\b(?:qty|quantity)\b/i.test(output.text)) ||
+      output.lines.some((line) => line.confidence < 80 && /\d/.test(line.text))
+    );
+  return (
+    data.kind === "contact" &&
+    /\b(?:cnic|nadra|identity card)\b/i.test(output.text)
+  );
+}
+
+export function readingScore(data, output) {
+  if (!data || output.confidence < 55) return -1;
+  let score = output.confidence;
+  if (data.kind === "cnic") score += 35;
+  if (data.name) score += 10;
+  if (data.kind === "receipt") {
+    if (data.amount) score += 30;
+    if (itemsMatchTotal(data)) score += 25;
+    score += Math.min(10, data.items.length) * 2;
+  }
+  if (checkReading(data, output)) score -= 6;
+  return score;
 }

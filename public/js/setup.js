@@ -1,3 +1,4 @@
+import { businessTypes } from "./catalog.js";
 import { esc, icon, themeButton } from "./ui.js";
 
 import { loadPreferred, request, guest, saveGuest } from "./session.js";
@@ -6,22 +7,7 @@ const steps = [
   ["name", "Business name", "store", "Enter your business name", 48],
   ["owner", "Owner name", "user", "Full name", 48],
   ["phone", "Phone number", "phone", "Business phone number", 24],
-  [
-    "type",
-    "Business type",
-    "briefcase-business",
-    [
-      "Retail shop",
-      "Grocery store",
-      "Wholesale",
-      "Distributor",
-      "Food & dining",
-      "Services",
-      "Online store",
-      "Freelancer",
-      "Other",
-    ],
-  ],
+  ["type", "Business type", "briefcase-business", businessTypes],
   ["address", "Business address", "map-pin", "Street, area and city", 100],
   [
     "currency",
@@ -54,7 +40,7 @@ function field([id, label, symbol, hint, max]) {
  <button id="remove-logo" type="button" hidden>Remove logo</button>
  <p id="logo-error" role="alert"></p></div>`;
   const input = Array.isArray(hint)
-    ? `<select id="setup-${id}">${id === "type" ? '<option value="">Select business type</option>' : ""}${hint.map((x) => `<option>${x}</option>`).join("")}</select>`
+    ? `<select id="setup-${id}">${id === "type" ? '<option value="">Select business type</option>' : ""}${hint.map((x) => `<option>${esc(x)}</option>`).join("")}</select>`
     : `<input id="setup-${id}" type="${id === "phone" ? "tel" : "text"}" maxlength="${max}" placeholder="${hint}" autocomplete="off">`;
   return `<div class="entry-step" data-step="${id}" hidden><label for="setup-${id}">${label}</label><div class="setup-input">${icon(symbol, 20)}${input}</div></div>`;
 }
@@ -234,6 +220,7 @@ export async function mountSetup(host, brand) {
   $("#read-card").onclick = () =>
     camera({
       mode: "contact",
+      target: "setup",
       accept: (data) => {
         if (!["cnic", "contact"].includes(data.kind)) {
           $(".setup-hint").textContent = "Choose a business card or contact.";

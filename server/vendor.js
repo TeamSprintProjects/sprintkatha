@@ -7,8 +7,8 @@ const files = {
   "zxing_reader.wasm": "zxing-wasm/dist/reader/zxing_reader.wasm",
   "tesseract.js": "tesseract.js/dist/tesseract.min.js",
   "worker.min.js": "tesseract.js/dist/worker.min.js",
-  "tesseract-core-lstm.wasm.js":
-    "tesseract.js-core/tesseract-core-lstm.wasm.js",
+  "tesseract-core-lstm.wasm": "tesseract.js-core/tesseract-core-lstm.wasm",
+  "tesseract-core-lstm.js": "tesseract.js-core/tesseract-core-lstm.js",
   "tesseract-LICENSE.txt": "tesseract.js/LICENSE.md",
   "zxing-LICENSE.txt": "zxing-wasm/LICENSE",
   "worker-NOTICE.txt": "tesseract.js/dist/worker.min.js.LICENSE.txt",

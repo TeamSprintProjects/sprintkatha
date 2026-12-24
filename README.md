@@ -70,16 +70,22 @@ For an existing account, use **Settings → Sign-in & devices** to link an unuse
 
 Open the same site on the new device and select **QR sign-in**. On your signed-in device, open **Sprint Camera** and scan the QR. Compare the six digits, approve only your own device and confirm the account on the new screen. The QR expires after two minutes. It contains a request ID, never the session cookie or redemption secret. The browser displaying the QR retains the separate secret in memory. Use **Settings → Sign-in & devices → Sign out other devices** to revoke other sessions.
 
+## Product suggestions
+
+In **Business setup**, choose a business type. **Inventory → Add stock** opens that category’s suggestions. For example, **Painting** includes emulsion, primer, gypsum (Jips), wall putty, rollers and brushes. Browse another category in the form without changing your business type. Tap an item to fill its name, or enter your own. Items already in inventory are omitted from suggestions. Only saving a product changes your stock.
+
 ## Sprint Camera and contact import
 
 - Open **Sprint Camera** on HTTPS or localhost and allow camera access. Center one code or document in the preview. Tap **1×** to cycle through zoom levels. **Switch camera** and **Light** appear on supported devices. Codes scan continuously. Keep printed details steady for automatic reading or press **Capture**. An unclear live scan retries after you reframe.
+- Detected text is highlighted on the frame. The camera stops when it finds a match. Check the fields, tap a destination to confirm, or choose **Scan again**. A scan started inside a form goes back to that form. Confirming fills a draft. Review and save separately.
+- For a CNIC choose **Customer** or **Supplier**. Tick **Include CNIC with permission** if needed. You can scan an address-only side into the open draft. The camera fills supported fields visible on the document. If the two OCR passes disagree, compare the preview with the document.
 - Pick **Read as** to focus on one type of document. Scanners inside a form already use that form’s type. If live access is unavailable, use **Take photo** or **Choose photo**. If a captured document is unclear, try **Rotate & retry** or correct the recognized text and press **Read details**.
 - Images are processed in the browser using the device’s barcode detector where available, locally served ZXing-WASM and Tesseract.js. The first scan downloads several MB from the site. No images are sent to the server. Check all fields, especially prices, totals and ID numbers, before saving.
 - Open **Settings → Special settings → Camera & scanning** for the preferred lens, automatic document capture, English or English plus Urdu OCR, and CNIC autofill. CNIC number autofill is off by default. Only collect with permission. Saved ID numbers appear in the account, browser records or plain JSON exports. Photos are not retained. Scanning does not verify identity or read encrypted government chip data.
 - Open **Add customer** or **Add supplier** and use **Scan card**, **Contacts**, or **VCF / CSV**. Choose one contact to review. Native Contact Picker support depends on the browser. CSV columns can include Name, Phone, Email and Address. Files are limited to 2 MB and the first 5,000 contacts. Use the search box to find a contact.
 - **Settings → Business setup** saves contact details and a resized logo. **Business QR** generates a contact vCard. Share this QR separately from device authorization codes.
 - Scan a product barcode to match inventory or open a new product. Unknown barcodes need a name and price. In **New bill**, scanning a known product increments the cart. Common QR formats include vCard, MECARD, tel, and JSON with name, barcode, price and qty fields.
-- Scan a printed receipt or invoice and review the total before choosing **Cash in** or **Cash out**. Select **Add to stock** to review detected rows. Verify quantities and selling prices. Scanned unit prices may be purchase prices. Matching product names restock existing items. Cash and stock are separate operations. OCR can miss lines or misread digits, particularly with handwriting, blur or unusual layouts. Every scan requires confirmation before saving.
+- Scan a printed receipt or invoice and review the total before choosing **Cash in** or **Cash out**. Select **Inventory** to review detected rows. The scanner retries if prices and quantities do not reconcile with a printed total. Taxes and discounts can also cause differences. Verify quantities and selling prices. Scanned unit prices may be purchase prices. Matching product names restock existing items. Cash and stock are separate operations. OCR can miss lines or misread digits, particularly with handwriting, blur or unusual layouts. Every scan requires confirmation before saving.
 
 ## Storage and backups
 
@@ -110,6 +116,7 @@ Use a separate D1 database for preview deployments. Keep production data out of 
 - `server/api.js` handles JSON requests, origin checks, rate limits, password and recovery checks, and seven-day HttpOnly sessions. Only hashed tokens are stored. Cookies require HTTPS outside local development.
 - `server/store.js` scopes all business access by owner and commits revisions in an atomic batch. D1 and the local SQLite adapter use the same statements.
 - `public/js/commands.js` validates operations and imports. The server runs these rules against persisted data. Local mode uses the same rules. `public/js/ledger.js` computes balances and cash history.
+- For optional mobile regression tests, run the local app and use Python with Playwright and its Chromium and WebKit browsers installed. Run `python3 tests/mobile_camera.py` with the same `PORT` as the server. The Pixel and iPhone profiles use generated video frames. This exercises the actual text reader and form routing. Physical cameras, focus, glare and lighting still need device tests.
 - `npm test` uses in-memory SQLite and covers accounts, session revocation, owner isolation, concurrent sales, import integrity, cash, credit, payroll entries and reversals.
 
 See the [asset notices](public/assets/NOTICE.txt) for fonts, Lucide icons and scanning libraries. Team Sprint profiles and photos are from [Muhammad Idrees](https://midrees.pages.dev/) and [Ashraf Ali](https://ashrafali.pages.dev/).

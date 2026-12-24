@@ -1,6 +1,7 @@
+import { reviewScan, highlight } from "./scan-review.js";
 import { title, icon } from "./ui.js";
 import { preference } from "./session.js";
-import { extract, acceptsScan } from "./extract.js";
+import { extract, acceptsScan, checkReading, readingScore } from "./extract.js";
 import { pairingId } from "./access.js";
 import {
   codeReader,
@@ -26,7 +27,13 @@ const tips = {
   pair: "Point at the sign-in QR on your other device.",
 };
 
-export function camera({ mode = "auto", target, accept, validate }) {
+export function camera({
+  mode = "auto",
+  target,
+  accept,
+  validate,
+  hidden = false,
+}) {
   const panel = document.createElement("dialog");
   panel.className = "camera-panel";
   panel.setAttribute("aria-label", "Sprint Camera");
@@ -38,7 +45,8 @@ export function camera({ mode = "auto", target, accept, validate }) {
         "</button>",
     ) +
     `<div class="inner">
-    <div class="viewfinder"><video muted autoplay playsinline></video><div class="scan-guide"></div></div>
+    <div class="viewfinder"><video muted autoplay playsinline></video><canvas class="text-layer" hidden></canvas><div class="scan-guide"></div></div>
+    <button type="button" class="link" id="read-live" hidden>Review detected text</button>
     <div class="lens" hidden>
       <button type="button" id="zoom" aria-label="Change zoom">1×</button>
       <button type="button" id="torch" aria-pressed="false" hidden>Light</button>
@@ -95,7 +103,27 @@ export function camera({ mode = "auto", target, accept, validate }) {
   };
   const live = () => stream && video.readyState >= 2 && video.videoWidth > 0;
   const current = (id) => !closed && reading === id;
+  const overlay = $(".text-layer"),
+    reviewText = $("#read-live");
+  function clearLines() {
+    overlay.hidden = reviewText.hidden = true;
+    reviewText.onclick = null;
+  }
+  function showLines(output, image) {
+    if (hidden || !output?.lines.length) return;
+    overlay.width = image.width;
+    overlay.height = image.height;
+    highlight(overlay, output.lines);
+    overlay.hidden = reviewText.hidden = false;
+    reviewText.onclick = () => {
+      paste.value = output.text.slice(0, 30000);
+      $("summary").textContent = "Check or correct scanned text";
+      details.open = true;
+      paste.scrollIntoView({ block: "nearest" });
+    };
+  }
   function resetFrame() {
+    clearLines();
     previous = null;
     stableSince = 0;
     nextText = performance.now() + 1300;
@@ -104,6 +132,7 @@ export function camera({ mode = "auto", target, accept, validate }) {
     busy = lock;
     capture.disabled = lock || (!live() && $("#retry").hidden);
     $("#upload").disabled = lock;
+    reviewText.disabled = lock;
     $("#rotate").disabled = lock;
     $("#paste").disabled = lock;
     $("#retry").disabled = lock;
@@ -157,15 +186,48 @@ export function camera({ mode = "auto", target, accept, validate }) {
     const data = extract(raw, format, selected);
     return acceptsScan(data, selected, target) ? data : null;
   }
-  function finish(data) {
+  function finish(data, image, output) {
     const problem = validate?.(data);
     if (problem) {
       say(problem);
       return;
     }
     const selected = selector.value;
-    close();
-    accept(data, selected);
+    // Login already has its own deliberate, matching-number approval step.
+    if (data.kind === "pair") {
+      close();
+      return accept(data, selected);
+    }
+    const original = $(".inner");
+    const device = stream?.getVideoTracks()[0]?.getSettings?.().deviceId;
+    const review = reviewScan({
+      data,
+      target,
+      mode: selected,
+      image,
+      output,
+      hidden,
+      includeID: preference("cnic") === "on",
+      confirm: (route, includeID) => {
+        if (closed) return;
+        close();
+        accept(data, route, includeID);
+      },
+      retake: () => {
+        review.remove();
+        original.hidden = false;
+        details.open = false;
+        paste.value = "";
+        say("Frame another code or document.");
+        start(device);
+      },
+    });
+    interrupt();
+    release();
+    original.hidden = true;
+    panel.append(review);
+    panel.scrollTop = 0;
+    review.querySelector("h3").focus({ preventScroll: true });
   }
   function mismatch() {
     if (selector.value === "pair")
@@ -183,12 +245,15 @@ export function camera({ mode = "auto", target, accept, validate }) {
     if (!closed && stream && !busy && !picking && !details.open)
       timer = setTimeout(() => scan(), 300);
   }
-  async function readDocument(image, id, manual, reference) {
+  async function readDocument(image, id, manual, reference, productCode) {
     controls(true);
     say("Reading text on this device…");
     ocr ??= textReader(language, (n) => say("Reading text · " + n + "%"));
-    let best;
+    let best,
+      candidate,
+      disagreement = false;
     for (const alternate of [false, true]) {
+      if (alternate && candidate) say("Double-checking the printed details…");
       const output = await ocr.read(image, alternate);
       if (!current(id)) return;
       if (
@@ -202,8 +267,22 @@ export function camera({ mode = "auto", target, accept, validate }) {
       }
       const data = parse(output.text, "text");
       if (!best || output.confidence > best.confidence) best = output;
-      if (data && output.confidence >= 55) return finish(data);
+      const score = readingScore(data, output);
+      if (score < 0) continue;
+      if (candidate && JSON.stringify(candidate.data) !== JSON.stringify(data))
+        disagreement = true;
+      if (!candidate || score > candidate.score)
+        candidate = { data, output, score };
+      if (!checkReading(data, output)) break;
     }
+    if (candidate) {
+      const { data, output } = candidate;
+      if (productCode && data.kind !== "receipt" && data.kind !== "cnic")
+        return finish(productCode, image);
+      output.disagreement = disagreement;
+      return finish(data, image, output);
+    }
+    if (productCode) return finish(productCode, image);
     if (manual && (!paste.value || !$(".still").hidden)) {
       $(".still div").replaceChildren(image);
       $(".still").hidden = false;
@@ -212,7 +291,10 @@ export function camera({ mode = "auto", target, accept, validate }) {
       details.open = true;
       say("Unclear scan. Rotate the photo, correct the text or try again.");
       $(".still").scrollIntoView({ block: "nearest" });
-    } else say(mismatch());
+    } else {
+      if (!manual) showLines(best, image);
+      say(mismatch());
+    }
   }
   async function scan(file = null, manual = false) {
     if (closed || busy || picking || (!manual && details.open)) return;
@@ -234,7 +316,10 @@ export function camera({ mode = "auto", target, accept, validate }) {
       const pixels = sample(image);
       const state = quality(pixels, previous);
       previous = pixels;
-      if (state !== "steady") stableSince = now;
+      if (state !== "steady") {
+        stableSince = now;
+        clearLines();
+      }
       const pair = selector.value === "pair";
       const documentDue =
         !pair &&
@@ -263,11 +348,28 @@ export function camera({ mode = "auto", target, accept, validate }) {
         say("Multiple codes found. Zoom in on one code.");
         return;
       }
-      if (matches.length === 1) return finish(matches[0]);
+      // A receipt may have a product barcode. In automatic mode give
+      // printed totals and IDs a chance before routing a bare code to stock.
+      const code = matches[0];
+      const checkPrint =
+        selector.value === "auto" &&
+        code?.kind === "stock" &&
+        !code.name &&
+        (manual || autoText);
+      if (code && !checkPrint) return finish(code, full);
       if (documentDue) {
-        await readDocument(full, id, manual, pixels);
+        try {
+          await readDocument(full, id, manual, pixels, code);
+        } catch (error) {
+          if (!code || !current(id)) throw error;
+          ocr?.close();
+          ocr = null;
+          return finish(code, full);
+        }
         if (current(id)) nextText = performance.now() + 3200;
-      } else if (pair && codeError) say(codeError);
+      } else if (checkPrint)
+        say("Barcode found. Hold steady to check for printed details.");
+      else if (pair && codeError) say(codeError);
       else if (manual || found.length) say(mismatch());
       else if (state === "dark")
         say("Too dark. Add light or move to a brighter spot.");
