@@ -3,3 +3,8 @@ node_modules/
 .env
 .env.*
 .DS_Store
+.data/
+.dev.vars*
+*.sqlite*
+!.env.example
+public/vendor/

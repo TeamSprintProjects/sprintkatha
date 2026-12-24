@@ -1,0 +1,188 @@
+import { change, createShop, restore } from "../public/js/commands.js";
+import { newBusiness } from "../public/js/ledger.js";
+
+export class Problem extends Error {
+  constructor(status, message) {
+    super(message);
+    this.status = status;
+  }
+}
+export const stale = () =>
+  new Problem(
+    409,
+    "This business changed. Review the latest records before trying again.",
+  );
+export function validate(fn) {
+  try {
+    return fn();
+  } catch (e) {
+    throw new Problem(
+      400,
+      e instanceof TypeError
+        ? "Check the supplied fields or backup."
+        : e.message,
+    );
+  }
+}
+
+const kinds = ["parties", "staff", "stock", "entries"];
+export function insertShop(sql, uid, id, shop) {
+  const statements = [
+    sql(
+      "INSERT INTO shops(id,owner_id,name,name_key,owner,opening) VALUES(?,?,?,?,?,?)",
+      id,
+      uid,
+      shop.name,
+      shop.name.toLowerCase(),
+      shop.owner,
+      shop.opening,
+    ),
+  ];
+  for (const kind of kinds) {
+    const rows = shop[kind];
+    if (!rows.length) continue;
+    statements.push(
+      sql(
+        "INSERT INTO records SELECT ?, ?, CAST(key AS INTEGER), value FROM json_each(?)",
+        id,
+        kind,
+        JSON.stringify(kind === "entries" ? rows.slice().reverse() : rows),
+      ),
+    );
+  }
+  if (shop.profile)
+    statements.push(
+      sql(
+        "INSERT INTO shop_profiles VALUES(?,?)",
+        id,
+        JSON.stringify(shop.profile),
+      ),
+    );
+  return statements;
+}
+
+export async function snapshot(db, sql, user, id, revision) {
+  const list = sql(
+    "SELECT id,name,owner,opening,revision FROM shops WHERE owner_id=? ORDER BY rowid",
+    user.id,
+  );
+  // Read the revision and records in the same transaction. Unchanged polls
+  // don't transfer the record collection.
+  const records = sql(
+    `SELECT kind,position,payload FROM records WHERE shop=(
+    SELECT id FROM shops WHERE owner_id=? AND (?='' OR id=?) AND revision!=?
+    ORDER BY rowid LIMIT 1) ORDER BY kind,position`,
+    user.id,
+    id,
+    id,
+    revision,
+  );
+  const [shops, rows, profiles] = await db.batch([
+    list,
+    records,
+    sql(
+      "SELECT profile FROM shop_profiles WHERE shop=(SELECT id FROM shops WHERE owner_id=? AND (?='' OR id=?) ORDER BY rowid LIMIT 1) AND EXISTS(SELECT 1 FROM shops WHERE id=shop_profiles.shop AND revision!=?)",
+      user.id,
+      id,
+      id,
+      revision,
+    ),
+  ]);
+  const active = id ? shops.results.find((s) => s.id === id) : shops.results[0];
+  if (!active) throw new Problem(404, "Business not found.");
+  const result = {
+    user: {
+      id: user.id,
+      email: user.email.replace(/@phone\.sprint\.invalid$/, ""),
+    },
+    shops: shops.results,
+    active: active.id,
+  };
+  if (active.revision === revision) return result;
+  const shop = Object.assign(
+    newBusiness(active.name, active.owner, active.opening),
+    active,
+  );
+  for (const r of rows.results) shop[r.kind].push(JSON.parse(r.payload));
+  if (profiles.results[0])
+    shop.profile = JSON.parse(profiles.results[0].profile);
+  shop.entries.reverse();
+  return { ...result, shop };
+}
+
+export async function execute(db, sql, user, input) {
+  const { action, data, revision } = input;
+  const creating = action === "create" || action === "import";
+  const id = creating ? crypto.randomUUID() : input.shop;
+  if (typeof id !== "string" || !id || input.user !== user.id)
+    throw new Problem(403, "Check your signed-in account.");
+  if (creating) {
+    const shop = validate(() =>
+      action === "create" ? createShop(data) : restore(data.file, data.name),
+    );
+    await db.batch(insertShop(sql, user.id, id, shop));
+    return snapshot(db, sql, user, id, -1);
+  }
+  const result = await snapshot(db, sql, user, id, -1),
+    shop = result.shop;
+  if (revision !== shop.revision) throw stale();
+  const before = Object.fromEntries(
+    kinds.map((k) => [k, shop[k].map((x) => JSON.stringify(x))]),
+  );
+  validate(() => change(shop, action, data));
+  // A concurrent write fails the fresh_revision CHECK. D1 rolls back the
+  // entire batch (including every stock deduction) on any constraint error.
+  const writes = [
+    sql(
+      `UPDATE shops SET name=?,name_key=?,owner=?,
+    revision=CASE WHEN revision=? THEN revision+1 ELSE -1 END WHERE id=? AND owner_id=?`,
+      shop.name,
+      shop.name.toLowerCase(),
+      shop.owner,
+      revision,
+      id,
+      user.id,
+    ),
+  ];
+  for (const k of kinds) {
+    // Transactions are append-only on disk and newest first in the UI.
+    const rows =
+      k === "entries"
+        ? shop.entries.slice(0, shop.entries.length - before[k].length)
+        : shop[k];
+    const changes = [];
+    rows.forEach((item, i) => {
+      if (k === "entries" || before[k][i] !== JSON.stringify(item)) {
+        changes.push({
+          pos: k === "entries" ? shop.entries.length - 1 - i : i,
+          item,
+        });
+      }
+    });
+    if (changes.length)
+      writes.push(
+        sql(
+          `INSERT OR REPLACE INTO records
+      SELECT ?,?,json_extract(value,'$.pos'),json_extract(value,'$.item') FROM json_each(?)`,
+          id,
+          k,
+          JSON.stringify(changes),
+        ),
+      );
+  }
+  if (action === "profile")
+    writes.push(
+      sql(
+        "INSERT OR REPLACE INTO shop_profiles VALUES(?,?)",
+        id,
+        JSON.stringify(shop.profile),
+      ),
+    );
+  await db.batch(writes);
+  shop.revision++;
+  Object.assign(
+    result.shops.find((s) => s.id === id),
+    { name: shop.name, owner: shop.owner, revision: shop.revision },
+  );
+  return result;
+}

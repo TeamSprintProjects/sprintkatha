@@ -1,6 +1,7 @@
 import { icon, themeButton } from "./ui.js";
 
-// A visual walkthrough. All field values belong to this view only.
+import { load, request, preference, guest, saveGuest } from "./session.js";
+import { camera } from "./camera.js";
 const steps = [
   ["name", "Business name", "store", "e.g. Iqbal Traders", 48],
   ["owner", "Owner name", "user", "Full name", 48],
@@ -74,21 +75,40 @@ function businessCard() {
  <div class="code">${text("currency")}</div></div>
  </section>`;
 }
-export function mountSetup(host, brand) {
+export async function mountSetup(host, brand) {
+  const editing = location.hash === "#card";
+  const route = location.hash;
+  let live;
+  try {
+    try {
+      live = await load(preference("shop"));
+    } catch (e) {
+      if (e.status !== 404) throw e;
+      live = await load();
+    }
+  } catch {
+    live = {};
+  }
+  if (location.hash !== route) return;
+  const local = guest();
+  const current = live.shop || local.businesses[local.active];
+  const edit = !!live.user || (editing && !current.demo);
+  const existing = edit ? current.profile || {} : {};
+
   host.innerHTML = `<div class="welcome-shell setup-shell">
  <div class="welcome-bar">${brand}<div class="top-actions">${themeButton()}<a class="back" href="#home">Skip setup${icon("arrow-right", 16)}</a></div></div>
  <main class="setup">
- <div class="setup-heading"><h1>Business setup</h1><span class="tag">Preview</span></div>
+ <div class="setup-heading"><h1>Business setup</h1><button class="tag" id="read-card">${icon("scan", 16)} Scan card</button></div>
  ${businessCard()}
  <div class="setup-form">
  <div class="progress-head"><span aria-live="polite" id="step-counter"></span><span class="step-track">${steps.map(() => "<i></i>").join("")}</span></div>
  ${steps.map(field).join("")}
- <div class="entry-step review" hidden><h2>Your card is ready</h2><p>This preview won’t change your saved businesses.</p></div>
+ <div class="entry-step review" hidden><h2>Your card is ready</h2><p>${edit ? "Check your details before updating this business." : "Confirm your card to create empty books on this browser."}</p></div>
  <div class="step-actions"><button type="button" class="secondary" id="previous">${icon("arrow-left", 18)} Back</button>
  <button type="button" class="primary" id="next"><span>Next</span>${icon("arrow-right", 18)}</button>
- <a href="#home" class="primary" id="finish" hidden>Open demo dashboard ${icon("arrow-right", 17)}</a></div>
+ <button class="primary" type="button" id="finish" hidden>Save business ${icon("arrow-right", 17)}</button></div>
  </div>
- <p class="setup-hint">${icon("monitor", 15)}Your card is only visible during this preview.</p>
+ <p class="setup-hint">${icon("monitor", 15)}${live.user ? "Saved to your account when you finish." : "Local records stay on this device."}</p>
  </main></div>`;
   const $ = (s) => host.querySelector(s);
   const fields = Array.from(host.querySelectorAll(".entry-step"));
@@ -175,6 +195,121 @@ export function mountSetup(host, brand) {
     reader.onerror = () =>
       ($("#logo-error").textContent = "Could not open this file.");
     reader.readAsDataURL(file);
+  };
+  if (edit) {
+    for (const [key, value] of Object.entries({
+      ...existing,
+      name: current.name,
+      owner: current.owner,
+    })) {
+      const input = $("#setup-" + key);
+      if (!input || key === "logo") continue;
+      input.value =
+        key === "currency"
+          ? Array.from(input.options).find((o) => o.value.startsWith(value))
+              ?.value
+          : value;
+      input.dispatchEvent(new Event("input"));
+    }
+    if (existing.logo) {
+      picture.src = existing.logo;
+      picture.hidden = remove.hidden = false;
+      $(".logo-place svg").style.display = "none";
+    }
+    if (
+      current.opening ||
+      current.stock.length ||
+      current.parties.length ||
+      current.entries.length
+    )
+      $("#setup-currency").disabled = true;
+  }
+  $("#read-card").onclick = () =>
+    camera({
+      mode: "contact",
+      accept: (data) => {
+        if (!["cnic", "contact"].includes(data.kind)) {
+          $(".setup-hint").textContent = "Choose a business card or contact.";
+          return;
+        }
+        for (const [key, value] of Object.entries({
+          name: data.kind === "cnic" ? null : data.name,
+          owner: data.kind === "cnic" ? data.name : null,
+          phone: data.phone,
+          address: data.address,
+        })) {
+          const input = $("#setup-" + key);
+          if (!value) continue;
+          input.value = value.slice(0, input.maxLength);
+          input.dispatchEvent(new Event("input"));
+        }
+        move(0);
+      },
+    });
+  $("#finish").onclick = async () => {
+    const button = $("#finish");
+    if (button.disabled) return;
+    button.disabled = true;
+    try {
+      const read = (id) => $("#setup-" + id).value.trim();
+      if (!read("name") || !read("owner")) {
+        move(read("name") ? 1 : 0);
+        throw Error("Business and owner names are required.");
+      }
+      let logo = "";
+      if (!picture.hidden) {
+        await picture.decode();
+        const c = document.createElement("canvas");
+        const scale = Math.min(
+          1,
+          240 / Math.max(picture.naturalWidth, picture.naturalHeight),
+        );
+        c.width = Math.max(1, picture.naturalWidth * scale);
+        c.height = Math.max(1, picture.naturalHeight * scale);
+        c.getContext("2d").drawImage(picture, 0, 0, c.width, c.height);
+        logo = c.toDataURL("image/webp", 0.8);
+      }
+      const data = {
+        name: read("name"),
+        owner: read("owner"),
+        amount: "0",
+        profile: {
+          phone: read("phone"),
+          type: read("type"),
+          address: read("address"),
+          currency: read("currency").slice(0, 3),
+          logo,
+        },
+      };
+      if (live.user) {
+        await request("command", {
+          user: live.user.id,
+          shop: current.id,
+          revision: current.revision,
+          action: "profile",
+          data,
+        });
+      } else {
+        if (local.temporary) throw Error("Allow browser storage first.");
+        const latest = guest();
+        if (JSON.stringify(local) !== JSON.stringify(latest))
+          throw Error("Browser records changed. Reload setup to continue.");
+        if (
+          local.businesses.some(
+            (b) =>
+              (!edit || b !== current) &&
+              b.name.toLowerCase() === data.name.toLowerCase(),
+          )
+        )
+          throw Error("Choose a different business name.");
+        saveGuest(local, edit ? "profile" : "create", data);
+      }
+      history.replaceState(null, "", "#home");
+      location.reload();
+    } catch (e) {
+      $(".setup-hint").textContent = e.message;
+      button.disabled = false;
+    }
   };
   move(0, false);
 }

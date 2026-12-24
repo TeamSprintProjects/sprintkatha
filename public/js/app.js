@@ -1,15 +1,14 @@
+import { tools, scanButton } from "./scan-tools.js";
+import { DAY, dayKey, history, summary, toPaisa } from "./ledger.js";
 import {
-  DAY,
-  applyParty,
-  dayKey,
-  demo,
-  history,
-  newBusiness,
-  sale,
-  summary,
-  addEntry,
-  toPaisa,
-} from "./ledger.js";
+  connected,
+  guest,
+  load,
+  preference,
+  request,
+  saveGuest,
+} from "./session.js";
+import { restore, reversedNumbers } from "./commands.js";
 import {
   actions,
   bindGraph,
@@ -38,22 +37,15 @@ import { calculator } from "./calculator.js";
 const $ = (s) => document.querySelector(s);
 const root = $("#root"),
   modal = $("#modal"),
-  key = "sprint-katha.v1";
-const initial = () => ({
-  businesses: [demo(), demo(0.6)],
-  active: 0,
-  hidden: false,
-});
+  channel =
+    typeof BroadcastChannel === "function"
+      ? new BroadcastChannel("sk-session")
+      : null;
 let state,
-  canSave = true;
-try {
-  state = JSON.parse(localStorage.getItem(key)) || initial();
-  if (!state.businesses?.[state.active]) throw Error();
-  localStorage.setItem(key, JSON.stringify(state));
-} catch {
-  state = initial();
-  canSave = false;
-}
+  busy = false,
+  sequence = 0,
+  polling = false,
+  disconnected = false;
 let db,
   stats,
   series,
@@ -72,44 +64,175 @@ function message(text) {
 function current() {
   db = state.businesses[state.active];
   stats = summary(db);
+  stats.reversed = reversedNumbers(db);
+  stats.indices = new Map(db.entries.map((t, i) => [t, i]));
   series = history(db, period);
 }
-function update(change, notice = "", destination = "") {
-  const next = structuredClone(state);
-  try {
-    change(next.businesses[next.active], next);
-  } catch (e) {
-    return error(e.message);
-  }
-  if (canSave) {
-    try {
-      localStorage.setItem(key, JSON.stringify(next));
-    } catch {
-      return error("Could not save. Check your browser storage and try again.");
-    }
-  }
+function lock(value) {
+  busy = value;
+  root.inert = modal.inert = value;
+  if (value) message("Saving…");
+  else message("");
+}
+function signOut(reason) {
+  sequence++;
   modal.close();
-  state = next;
-  if (destination) navigate(destination);
-  else render();
-  if (notice) message(notice + (canSave ? "" : " · Temporary session only"));
+  modal.innerHTML = "";
+  state = guest();
+  cart = {};
+  billAccount = "";
+  disconnected = false;
+  root.replaceChildren();
+  location.hash = "login";
+  if (reason) message(reason);
+}
+async function update(action, data, notice = "", destination = "") {
+  if (busy) return;
+  sequence++;
+  lock(true);
+  try {
+    if (!state.user) {
+      state = saveGuest(state, action, data);
+    } else if (action === "hide") {
+      state.hidden = !state.hidden;
+      preference("hidden." + state.user.id, state.hidden);
+    } else if (action === "seen") {
+      db.seen = data.count;
+      preference("seen." + db.id, data.count);
+    } else {
+      const result =
+        action === "switch"
+          ? await load(state.businesses[data.index].id)
+          : await request("command", {
+              user: state.user.id,
+              shop: db.id,
+              revision: db.revision,
+              action,
+              data,
+            });
+      if (!result.user || result.user.id !== state.user.id) {
+        lock(false);
+        return signOut("Sign in again to continue.");
+      }
+      state = connected(result);
+      disconnected = false;
+      channel?.postMessage("refresh");
+    }
+    modal.close();
+    if (destination) navigate(destination);
+    else render();
+    lock(false);
+    if (notice)
+      message(notice + (state.temporary ? " · Temporary session only" : ""));
+    return true;
+  } catch (e) {
+    lock(false);
+    if (state.user && [401, 403, 404].includes(e.status))
+      return signOut("Sign in again to continue.");
+    if (e.status === 409) {
+      modal.close();
+      await sync();
+    }
+    error(e.message);
+  } finally {
+    if (busy) lock(false);
+  }
+}
+
+async function sync() {
+  if (
+    root.hidden ||
+    !state?.user ||
+    busy ||
+    polling ||
+    document.hidden ||
+    $(".camera-panel")
+  )
+    return;
+  const stamp = sequence;
+  polling = true;
+  try {
+    const result = await load(db.id, db.revision);
+    if (stamp !== sequence) return;
+    if (!result.user || result.user.id !== state.user.id)
+      return signOut("Your session ended.");
+    if (document.querySelector("dialog[open]")) return;
+    const changed =
+      !!result.shop ||
+      state.hidden !== (preference("hidden." + state.user.id) === "true");
+    state = connected(result, state);
+    if (changed || disconnected) {
+      disconnected = false;
+      render();
+      if (changed) message("Updated from another device");
+    }
+  } catch (e) {
+    if (stamp !== sequence) return;
+    if (e.status === 404) return signOut("Your account changed.");
+    if (!disconnected && !modal.open) {
+      disconnected = true;
+      render();
+    }
+  } finally {
+    polling = false;
+  }
+}
+async function start() {
+  root.replaceChildren();
+  let result;
+  try {
+    try {
+      result = await load(preference("shop"));
+    } catch (e) {
+      if (e.status !== 404) throw e;
+      result = await load();
+    }
+    state = result.user ? connected(result) : guest();
+  } catch (e) {
+    root.innerHTML =
+      '<section class="card unavailable"><h2>Sprint Katha</h2><p class="notice">' +
+      esc(e.message) +
+      "</p>" +
+      btn("retry", "Retry", "primary") +
+      btn("guest", "Open browser records", "secondary") +
+      "</section>";
+    return;
+  }
+  refresh();
 }
 window.addEventListener("storage", (e) => {
-  if (e.key === key && e.newValue) {
-    state = JSON.parse(e.newValue);
+  if (!state || busy) return;
+  if (!state.user && e.key === "sprint-katha.v1") {
     modal.close();
+    state = guest();
     render();
     message("Updated from another tab");
   }
 });
+if (channel)
+  channel.onmessage = (e) => {
+    if (e.data === "session") location.reload();
+    else sync();
+  };
+window.addEventListener("focus", sync);
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
+setInterval(sync, 30000);
 const currency = new Intl.NumberFormat("en-US", { maximumFractionDigits: 2 });
+const currencyCode = () => db?.profile?.currency || "PKR";
+const unit = () => (currencyCode() === "PKR" ? "Rs" : currencyCode());
 function money(n, sign = false) {
   const prefix = n < 0 ? "− " : sign && n > 0 ? "+ " : "";
   return (
     '<span class="money">' +
     (state.hidden
       ? "••••••"
-      : prefix + "<small>Rs</small> " + currency.format(Math.abs(n) / 100)) +
+      : prefix +
+        "<small>" +
+        esc(unit()) +
+        "</small> " +
+        currency.format(Math.abs(n) / 100)) +
     "</span>"
   );
 }
@@ -124,9 +247,11 @@ const primary = (a, t, s = "plus") => btn(a, icon(s, 18) + esc(t), "primary");
 const card = (name, body, control = "") =>
   '<section class="card">' + title(name, control) + body + "</section>";
 const modeLabel = () =>
-  db.demo
-    ? "Demo business · Changes stay on this browser"
-    : "Local business · Saved on this browser only";
+  state.user
+    ? "Saved to " + db.name + " · " + state.user.email
+    : db.demo
+      ? "Demo business · Changes stay on this browser"
+      : "Local business · Saved on this browser only";
 const dueLabel = (p) =>
   p.due && p.balance
     ? "Due " + shortDate(Date.parse(p.due + "T12:00:00+05:00"))
@@ -153,24 +278,28 @@ function partyRow(p, overdue = false) {
     overdue ? "" : face(p.name, p.id),
   );
 }
+function isReversed(t) {
+  return stats.reversed.has(db.entries.length - stats.indices.get(t));
+}
 function transaction(t) {
   const stamp =
     dayKey(t.time) === dayKey(Date.now())
       ? timeOf(t.time).toLowerCase()
       : shortDate(t.time);
-  const val = t.cash || t.delta;
+  const split = t.bill && t.cash && t.delta;
+  const val = split ? t.cash + t.delta : t.cash || t.delta;
   return row(
-    "entry:" + db.entries.indexOf(t),
+    "entry:" + stats.indices.get(t),
     t.name,
-    t.note,
+    t.note + (isReversed(t) ? " · Reversed" : ""),
     '<span class="method">' +
       esc(t.method) +
       "</span>" +
       amount(
         val,
         stamp,
-        t.cash ? (val > 0 ? "good" : "bad") : "accent",
-        !!t.cash,
+        t.cash && !split ? (val > 0 ? "good" : "bad") : "accent",
+        !!t.cash && !split,
       ),
     face(t.name, t.party ?? 4),
   );
@@ -273,13 +402,14 @@ function lists() {
           (filter === "All" ||
             (filter === "Cash in" && t.cash > 0) ||
             (filter === "Cash out" && t.cash < 0) ||
-            (filter === "Credit" && !t.cash)),
+            (filter === "Credit" && t.delta > 0)),
       )
       .map(transaction);
   } else if (page === "inventory") {
     rows = db.stock
       .map((p, i) =>
-        match(p.name, q) && (filter === "All" || p.qty < 5)
+        match(p.name + " " + (p.barcode || ""), q) &&
+        (filter === "All" || p.qty < 5)
           ? row(
               "product:" + i,
               p.name,
@@ -331,7 +461,7 @@ function listPage() {
   } else if (page === "bills") {
     label = "Sales history";
     control = primary("bill", "New bill");
-    const bills = db.entries.filter((t) => t.bill);
+    const bills = db.entries.filter((t) => t.bill && !isReversed(t));
     metrics = [
       ["Bills", bills.length],
       ["Cash sales", money(bills.reduce((n, t) => n + t.cash, 0)), "good"],
@@ -394,7 +524,7 @@ function otherPage() {
     );
   if (page === "reports")
     return (
-      heading(db, page) +
+      heading(db, page, btn("report", "Cash report", "secondary")) +
       counts([
         ["Net cash today", money(stats.net, true)],
         ["To receive", money(stats.receivable), "good"],
@@ -424,7 +554,8 @@ function otherPage() {
       "Business",
       pair("Name", esc(db.name)) +
         pair("Owner", esc(db.owner)) +
-        pair("Currency", "PKR") +
+        pair("Currency", currencyCode()) +
+        go("share-card", "Business QR") +
         pair("Time zone", "Asia/Karachi") +
         row(
           "switch",
@@ -448,14 +579,59 @@ function otherPage() {
         (db.demo
           ? "This business contains sample records. Create a separate business to start with empty books. "
           : "") +
-        "Records are kept only in this browser on this site. Clearing site data removes them. Guest access has no account protection, sync or cloud backup.</p>" +
+        (state.user
+          ? "Records are saved to your account. Download regular backups and store them privately."
+          : "These records stay in this browser. Anyone using this browser profile can open them. Export a backup before clearing site data.") +
+        "</p>" +
+        '<div class="inline">' +
         btn(
           "export",
           icon("download", 17) + "Download records (JSON)",
           "secondary",
+        ) +
+        (state.user ? btn("import", "Import records", "secondary") : "") +
+        "</div>",
+    ) +
+    card(
+      "Account",
+      state.user
+        ? pair("Signed in as", esc(state.user.email)) +
+            '<div class="inline">' +
+            btn("devices", "Sign-in & devices", "secondary") +
+            btn("logout", "Sign out", "secondary") +
+            "</div>"
+        : '<p class="notice">Sign in to access your businesses across devices. You can import browser records from a JSON backup after signing in.</p><div class="inline">' +
+            btn("welcome", "Sign in", "primary") +
+            btn("signup", "Create account", "secondary") +
+            "</div>",
+    ) +
+    card(
+      "Special settings",
+      row(
+        "special",
+        "Camera & scanning",
+        "Language, automatic capture and CNIC privacy",
+        icon("chevron-right", 18),
+        tile("scan", "violet"),
+      ) +
+        (state.user
+          ? row(
+              "scan:pair",
+              "Connect a device",
+              "Scan a sign-in QR",
+              icon("chevron-right", 18),
+              tile("smartphone", "blue"),
+            )
+          : "") +
+        row(
+          "contacts",
+          "Import a customer",
+          "Phone contacts, vCard or CSV",
+          icon("chevron-right", 18),
+          tile("users", "green"),
         ),
     ) +
-    '</div><div class="settings-links"><a href="#login">Welcome screen</a><a href="#setup">Business setup</a><a href="#guide">How it works</a><a href="#about">About Team Sprint</a><a href="#terms">Terms &amp; conditions</a><a href="#privacy">Privacy policy</a></div>'
+    '</div><div class="settings-links"><a href="#login">Welcome screen</a><a href="#card">Business setup</a><a href="#guide">How it works</a><a href="#about">About Team Sprint</a><a href="#terms">Terms &amp; conditions</a><a href="#privacy">Privacy policy</a></div>'
   );
 }
 function clock() {
@@ -484,12 +660,14 @@ function render() {
   const alert = stats.low.length + stats.overdue.length;
   renderLayout(
     root,
-    content,
+    (disconnected
+      ? '<p class="warning">Connection lost. Reconnect before recording changes.</p>'
+      : "") + content,
     page,
     db,
     state.hidden,
     alert > 0 && db.seen !== alert,
-    canSave,
+    !state.temporary,
   );
   document.title =
     (page === "home" ? db.name : menu.find(([id]) => id === page)[1]) +
@@ -503,10 +681,20 @@ function render() {
     };
 }
 function refresh() {
+  if (!state) return;
   modal.close();
   filter = "All";
   query = "";
   render();
+  if (!root.hidden) {
+    const action = location.hash.slice(1);
+    if (action === "email" || action.startsWith("approve/")) {
+      window.history.replaceState(null, "", "#home");
+      if (action === "email") {
+        if (!state.user) accountForm("login");
+      } else scanTools().approve(action.slice(8));
+    }
+  }
   window.scrollTo(0, 0);
 }
 function navigate(id) {
@@ -515,13 +703,16 @@ function navigate(id) {
 }
 window.addEventListener("hashchange", refresh);
 setInterval(() => {
+  if (!state || root.hidden) return;
   if (renderedDay !== dayKey(Date.now()) && !modal.open) render();
   else clock();
 }, 10000);
 
 function error(text) {
-  if (modal.open) $("#error").textContent = text;
-  else message(text);
+  if (modal.open) {
+    $("#error").textContent = text;
+    $("#error").scrollIntoView({ block: "nearest" });
+  } else message(text);
 }
 function show(name, body) {
   modal.innerHTML =
@@ -549,68 +740,87 @@ const textField = (label, name = "name", value = "") =>
   field(label, name, 'required maxlength="48" pattern=".*\\S.*"', value);
 const rupees = (label = "Amount (Rs)", value = "") =>
   field(
-    label,
+    label.replace("(Rs)", "(" + unit() + ")"),
     "amount",
     'required type="text" inputmode="decimal" maxlength="12" placeholder="0.00"',
     value,
   );
-const dateField = () => field("Due date (optional)", "due", 'type="date"');
-const phone = () =>
+const dateField = (value = "") =>
+  field("Due date (optional)", "due", 'type="date"', value);
+const phone = (value = "") =>
   field(
     "Phone (optional)",
     "phone",
     'type="tel" maxlength="20" placeholder="+92 300 1234567"',
+    value,
   );
-function form(name, fields, save, submit) {
+function form(name, fields, save, submit, hint = modeLabel(), extra = "") {
   show(
     name,
     '<form><p class="quiet">' +
-      esc(modeLabel()) +
+      esc(hint) +
       "</p>" +
       fields +
       '<button class="primary" type="submit">' +
       esc(save) +
-      "</button></form>",
+      "</button></form>" +
+      extra,
   );
-  modal.querySelector("form").onsubmit = (e) => {
+  modal.querySelector("form").onsubmit = async (e) => {
     e.preventDefault();
     const data = Object.fromEntries(new FormData(e.target));
-    for (const k in data) data[k] = data[k].trim();
+    if (busy) return;
+    for (const k in data)
+      if (!["password", "current"].includes(k)) data[k] = data[k].trim();
     try {
-      submit(data);
+      await submit(data);
     } catch (e) {
       error(e.message);
     }
   };
 }
-function partyForm(supplier) {
-  const label = supplier ? "supplier" : "customer";
+function partyForm(supplier, id) {
+  const label = supplier ? "supplier" : "customer",
+    p = stats.all[id];
   form(
-    "Add " + label,
-    textField("Full name") +
-      phone() +
-      rupees(
-        supplier ? "Opening payable (Rs)" : "Opening receivable (Rs)",
-        "0",
+    (p ? "Edit " : "Add ") + label,
+    (p
+      ? ""
+      : '<div class="inline import-actions">' +
+        scanButton(label, "Scan card") +
+        btn("contacts:" + label, "Contacts", "secondary") +
+        btn("contacts-file:" + label, "VCF / CSV", "secondary") +
+        "</div>") +
+      textField("Full name", "name", p?.name) +
+      phone(p?.phone) +
+      field(
+        "Email (optional)",
+        "email",
+        'type="email" maxlength="120"',
+        p?.email,
       ) +
-      dateField(),
-    "Add " + label,
-    (d) => {
-      const opening = toPaisa(d.amount);
+      field("Address (optional)", "address", 'maxlength="160"', p?.address) +
+      field(
+        "CNIC (optional, with consent)",
+        "cnic",
+        'maxlength="15" inputmode="numeric" autocomplete="off"',
+        p?.cnic,
+      ) +
+      (p
+        ? ""
+        : rupees(
+            supplier ? "Opening payable (Rs)" : "Opening receivable (Rs)",
+            "0",
+          )) +
+      dateField(p?.due),
+    p ? "Save changes" : "Add " + label,
+    (d) =>
       update(
-        (shop) =>
-          shop.parties.push({
-            name: d.name,
-            phone: d.phone,
-            created: Date.now(),
-            opening,
-            supplier,
-            due: opening ? d.due : "",
-          }),
-        d.name + " added",
+        "party",
+        { ...d, id, supplier },
+        p ? "Account updated" : d.name + " added",
         supplier ? "suppliers" : "customers",
-      );
-    },
+      ),
   );
 }
 function party(id) {
@@ -627,6 +837,9 @@ function party(id) {
       money(p.balance) +
       "</div>" +
       (p.phone ? pair("Phone", esc(p.phone)) : "") +
+      (p.email ? pair("Email", esc(p.email)) : "") +
+      (p.address ? pair("Address", esc(p.address)) : "") +
+      (p.cnic ? pair("CNIC", "•••••-•••••••-" + esc(p.cnic.slice(-1))) : "") +
       (p.due ? pair("Due date", esc(p.due)) : "") +
       pair("Opening balance", money(p.opening)) +
       '<div class="inline">' +
@@ -642,7 +855,11 @@ function party(id) {
             "primary",
           )
         : "") +
-      "</div><h3>Entries</h3>" +
+      "</div>" +
+      go("party-edit:" + id, "Edit account") +
+      go("statement:" + id, "View statement") +
+      (p.balance && !p.supplier ? go("remind:" + id, "Payment reminder") : "") +
+      "<h3>Entries</h3>" +
       (activity || empty("No entries yet")),
   );
 }
@@ -657,47 +874,36 @@ function partyEntry(id, settle) {
         : "Give credit";
   form(
     name,
-    pair(p.name, money(p.balance)) +
+    scanButton("party", "Read amount from bill") +
+      pair(p.name, money(p.balance)) +
       rupees() +
       field("Note (optional)", "note", 'maxlength="80"') +
       (settle ? "" : dateField()),
     "Save entry",
-    (d) => {
-      update(
-        (shop) =>
-          applyParty(shop, id, toPaisa(d.amount), settle, d.note, d.due),
-        "Entry saved",
-      );
-    },
+    (d) => update(settle ? "settle" : "credit", { ...d, id }, "Entry saved"),
   );
 }
 function cashForm(incoming) {
   form(
     incoming ? "Cash in" : "Cash out",
-    rupees() + textField("Description"),
+    scanButton(incoming ? "in" : "out", "Scan a bill") +
+      rupees() +
+      textField("Description"),
     "Save entry",
-    (d) => {
-      const amt = toPaisa(d.amount);
-      if (!amt) throw Error("Enter an amount greater than zero.");
-      update(
-        (shop) =>
-          addEntry(shop, {
-            name: d.name,
-            note: incoming ? "Cash in" : "Cash out",
-            cash: incoming ? amt : -amt,
-          }),
-        "Cash entry saved",
-      );
-    },
+    (d) => update(incoming ? "in" : "out", d, "Cash entry saved"),
   );
 }
 function businessForm(edit) {
   form(
-    edit ? "Edit business" : "New business",
+    edit ? "Edit business" : state.user ? "New business" : "New local business",
     textField("Business name", "name", edit ? db.name : "") +
       textField("Owner", "owner", edit ? db.owner : "") +
       (edit ? "" : rupees("Opening cash (Rs)", "0")),
-    edit ? "Save changes" : "Create business",
+    edit
+      ? "Save changes"
+      : state.user
+        ? "Create business"
+        : "Create on this browser",
     (d) => {
       if (
         state.businesses.some(
@@ -706,19 +912,17 @@ function businessForm(edit) {
         (!edit && db.name.toLowerCase() === d.name.toLowerCase())
       )
         throw Error("A business already uses this name.");
-      update(
-        (shop, next) => {
-          if (edit) Object.assign(shop, { owner: d.owner, name: d.name });
-          else
-            next.active =
-              next.businesses.push(
-                newBusiness(d.name, d.owner, toPaisa(d.amount)),
-              ) - 1;
-        },
-        edit ? "Business updated" : "Local business created",
+      return update(
+        edit ? "edit" : "create",
+        d,
+        edit ? "Business updated" : "Business created",
         "home",
       );
     },
+    state.user || edit
+      ? modeLabel()
+      : "Local records are visible to anyone using this browser. Create an account for private, synced records.",
+    !state.user && !edit ? go("signup", "Create account") : "",
   );
 }
 function stockForm(id) {
@@ -729,31 +933,27 @@ function stockForm(id) {
   }
   form(
     item ? "Restock" : "Add stock",
-    (item
-      ? pair(item.name, item.qty + " in stock")
-      : textField("Product name")) +
+    (item ? "" : scanButton("stock", "Scan label or invoice")) +
+      (item
+        ? pair(item.name, item.qty + " in stock")
+        : textField("Product name")) +
+      field(
+        "Barcode or SKU (optional)",
+        "barcode",
+        'maxlength="48"',
+        item?.barcode,
+      ) +
       field(
         "Quantity to add",
         "qty",
-        'required type="number" inputmode="numeric" step="1" min="1" max="99999"',
+        'required type="number" inputmode="numeric" step="1" min="' +
+          (item ? 0 : 1) +
+          '" max="99999"',
         "1",
       ) +
       rupees("Unit price (Rs)", item ? item.price / 100 : ""),
     item ? "Update stock" : "Add product",
-    (d) => {
-      const price = toPaisa(d.amount);
-      if (!price) throw Error("Enter a unit price above zero.");
-      if (
-        !item &&
-        db.stock.some((p) => p.name.toLowerCase() === d.name.toLowerCase())
-      )
-        throw Error("Open this product in Inventory to restock it.");
-      update((shop) => {
-        const qty = Number(d.qty);
-        if (item) Object.assign(shop.stock[id], { qty: item.qty + qty, price });
-        else shop.stock.push({ name: d.name, qty, price });
-      }, "Stock updated");
-    },
+    (d) => update("stock", { ...d, id }, "Stock updated"),
   );
 }
 function bill() {
@@ -774,6 +974,7 @@ function bill() {
     "<p>" +
       esc(modeLabel()) +
       "</p>" +
+      scanButton("bill", "Scan product") +
       items +
       '<label>Payment<select id="billAccount"><option value="">Cash · Walk-in customer</option>' +
       stats.customers
@@ -781,16 +982,27 @@ function bill() {
           (p) =>
             '<option value="' +
             p.id +
-            '">Credit · ' +
+            '">Customer · ' +
             esc(p.name) +
             "</option>",
         )
         .join("") +
-      '</select></label><div id="total"></div>' +
+      '</select></label><div id="split" hidden><label>Cash paid now (' +
+      esc(unit()) +
+      ')<input id="paid" inputmode="decimal" maxlength="12" value="0"></label><p>Enter 0 for full credit. Any remaining amount goes to the customer’s khata.</p>' +
+      dateField() +
+      '</div><div id="total"></div>' +
       btn("record", "Save bill", "primary"),
   );
   $("#billAccount").value = billAccount;
-  $("#billAccount").onchange = (e) => (billAccount = e.target.value);
+  $("#billAccount").onchange = (e) => {
+    billAccount = e.target.value;
+    $("#split").hidden = billAccount === "";
+    $("#paid").value = "0";
+    $('[name="due"]').value = "";
+    billTotal();
+  };
+  $("#paid").oninput = billTotal;
   billTotal();
 }
 function billTotal() {
@@ -799,7 +1011,19 @@ function billTotal() {
     0,
   );
   $("#total").innerHTML = pair("Bill total", money(total));
-  $('[data-action="record"]').disabled = total === 0;
+  let valid = total > 0;
+  if (billAccount !== "") {
+    try {
+      const paid = toPaisa($("#paid").value);
+      if (paid > total) throw Error("Cash paid exceeds the bill.");
+      $("#total").innerHTML += pair("On credit", money(total - paid));
+      $("#error").textContent = "";
+    } catch (e) {
+      valid = false;
+      $("#error").textContent = e.message;
+    }
+  } else $("#error").textContent = "";
+  $('[data-action="record"]').disabled = !valid;
   db.stock.forEach((p, i) => {
     $("#qty" + i).textContent = cart[i] || 0;
     $('[data-action="minus:' + i + '"]').disabled = !cart[i];
@@ -811,16 +1035,38 @@ function details(i) {
   show(
     t.note,
     '<div class="big">' +
-      money(t.cash || t.delta) +
+      money(
+        t.bill || (t.reverses && t.method === "Split")
+          ? t.cash + t.delta
+          : t.cash || t.delta,
+      ) +
       "</div>" +
+      pair(
+        "Entry",
+        "#" + (db.entries.length - i) + (isReversed(t) ? " · Reversed" : ""),
+      ) +
+      pair("Business", esc(db.name)) +
       pair("Account", esc(t.name)) +
       pair("Payment", esc(t.method)) +
-      pair("Date", shortDate(t.time) + " · " + timeOf(t.time)) +
+      (t.bill
+        ? pair("Paid", money(t.cash)) + pair("Credit", money(t.delta))
+        : "") +
+      (t.reverses
+        ? pair("Cash adjustment", money(t.cash, true)) +
+          pair("Khata adjustment", money(t.delta, true))
+        : "") +
+      pair("Date", dayKey(t.time) + " · " + timeOf(t.time)) +
       (t.description ? pair("Note", esc(t.description)) : "") +
       (t.lines || [])
         .map((x) => pair(x.name + " × " + x.qty, money(x.price * x.qty)))
         .join("") +
-      (t.party != null ? go("party:" + t.party, "Open account") : ""),
+      (t.party != null ? go("party:" + t.party, "Open account") : "") +
+      go("print", "Print / Save PDF") +
+      (t.reverses
+        ? go("entry:" + (db.entries.length - t.reverses), "View original entry")
+        : isReversed(t)
+          ? ""
+          : go("reverse:" + i, "Reverse entry")),
   );
 }
 function search() {
@@ -834,7 +1080,7 @@ function search() {
       .filter((p) => match(p.name + " " + (p.phone || ""), q))
       .map((x) => partyRow(x));
     const products = db.stock.map((p, i) =>
-      match(p.name, q)
+      match(p.name + " " + (p.barcode || ""), q)
         ? row(
             "product:" + i,
             p.name,
@@ -878,7 +1124,374 @@ const lowRows = () =>
       ),
     )
     .join("");
-function route(action) {
+function statement(id) {
+  const p = stats.all[id];
+  let balance = p.opening;
+  const lines = db.entries
+    .filter((t) => t.party === id)
+    .reverse()
+    .map((t) => {
+      balance += t.delta;
+      return (
+        '<div class="statement"><p>' +
+        dayKey(t.time) +
+        " · " +
+        esc(t.note) +
+        (t.description ? " · " + esc(t.description) : "") +
+        "</p>" +
+        pair("Change", money(t.delta, true)) +
+        pair("Balance", money(balance)) +
+        "</div>"
+      );
+    });
+  show(
+    "Account statement",
+    pair("Business", esc(db.name)) +
+      pair("Account", esc(p.name)) +
+      pair("Opening balance", money(p.opening)) +
+      lines.join("") +
+      pair(openBalance(p), money(p.balance)) +
+      go("print", "Print / Save PDF"),
+  );
+}
+function remind(id) {
+  if (state.hidden) return error("Show balances before sharing a reminder.");
+  const p = stats.all[id];
+  const note =
+    "Hello " +
+    p.name +
+    ", your balance with " +
+    db.name +
+    " is " +
+    unit() +
+    " " +
+    currency.format(p.balance / 100) +
+    (p.due ? ", due " + p.due : "") +
+    ". Thank you.";
+  const number = (p.phone || "")
+    .replace(/\D/g, "")
+    .replace(/^00/, "")
+    .replace(/^0/, "92");
+  show(
+    "Payment reminder",
+    '<p class="notice" id="reminder">' +
+      esc(note) +
+      "</p>" +
+      (number ? pair("WhatsApp recipient", "+" + esc(number)) : "") +
+      "<p>Review the recipient and send the message in WhatsApp.</p>" +
+      '<a class="primary share" target="_blank" rel="noopener noreferrer" href="https://wa.me/' +
+      number +
+      "?text=" +
+      encodeURIComponent(note) +
+      '">Open WhatsApp</a>' +
+      go("copy-reminder", "Copy message"),
+  );
+}
+function report() {
+  const today = dayKey(Date.now());
+  form(
+    "Cash report",
+    field(
+      "From",
+      "from",
+      'type="date" required max="' + today + '"',
+      today.slice(0, 8) + "01",
+    ) +
+      field("Through", "to", 'type="date" required max="' + today + '"', today),
+    "View report",
+    (d) => {
+      if (d.to < d.from) throw Error("Check the date range.");
+      let opening = db.opening,
+        incoming = 0,
+        outgoing = 0;
+      const rows = [];
+      for (const t of db.entries.slice().reverse()) {
+        const date = dayKey(t.time);
+        if (date < d.from) opening += t.cash;
+        else if (date <= d.to) {
+          incoming += Math.max(0, t.cash);
+          outgoing += Math.max(0, -t.cash);
+          rows.push(t);
+        }
+      }
+      show(
+        "Cash report",
+        pair("Business", esc(db.name)) +
+          pair("Period", d.from + " — " + d.to) +
+          pair("Opening cash", money(opening)) +
+          pair("Cash in", money(incoming)) +
+          pair("Cash out", money(outgoing)) +
+          pair("Closing cash", money(opening + incoming - outgoing)) +
+          go("print", "Print / Save PDF") +
+          btn("csv", "Download transactions (CSV)", "link") +
+          "<h3>Transactions</h3>" +
+          (rows.map(transaction).join("") ||
+            empty("No entries in this period.")),
+      );
+      $('[data-action="csv"]').onclick = () => {
+        if (state.hidden) return error("Show balances before exporting.");
+        const cell = (x) =>
+          '"' +
+          String(x)
+            .replace(/^[=+@-]/, "'$&")
+            .replaceAll('"', '""') +
+          '"';
+        const records = rows.map((t) =>
+          [
+            dayKey(t.time),
+            timeOf(t.time),
+            cell(t.name),
+            cell(t.note),
+            cell(t.description || ""),
+            cell(t.method),
+            (t.cash / 100).toFixed(2),
+            (t.delta / 100).toFixed(2),
+          ].join(","),
+        );
+        download(
+          "Date,Time,Account,Entry,Note,Method,Cash " +
+            currencyCode() +
+            ",Khata change " +
+            currencyCode() +
+            "\r\n" +
+            records.join("\r\n"),
+          "text/csv",
+          "csv",
+        );
+      };
+    },
+    "Pakistan time · Includes all transactions in the selected period.",
+  );
+}
+function download(text, type, extension) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(new Blob([text], { type }));
+  a.download = "Sprint-Katha-" + dayKey(Date.now()) + "." + extension;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 3000);
+}
+function accountForm(action) {
+  const signup = action === "signup",
+    login = action === "login",
+    reset = action === "reset",
+    change = action === "password";
+  const title = signup
+    ? "Create account"
+    : login
+      ? "Sign in"
+      : reset
+        ? "Reset password"
+        : "Change password";
+  const passwordAttrs =
+    'required type="password" minlength="12" maxlength="128" autocomplete="';
+  form(
+    title,
+    (change
+      ? field(
+          "Current password",
+          "current",
+          passwordAttrs + 'current-password"',
+        )
+      : field(
+          "Email",
+          "email",
+          'required type="email" maxlength="254" autocomplete="username"',
+        )) +
+      (reset
+        ? field(
+            "Recovery code",
+            "code",
+            'required autocomplete="off" maxlength="64"',
+          )
+        : "") +
+      field(
+        login
+          ? "Password"
+          : signup
+            ? "Password (12+ characters)"
+            : "New password (12+ characters)",
+        "password",
+        passwordAttrs + (login ? 'current-password"' : 'new-password"'),
+      ) +
+      (signup
+        ? textField("Your name", "owner") +
+          textField("Business name") +
+          rupees("Opening cash (Rs)", "0")
+        : ""),
+    title,
+    async (d) => {
+      lock(true);
+      try {
+        const result = await request(
+          action,
+          change ? { ...d, email: state.user.email } : d,
+        );
+        state = connected(result);
+        disconnected = false;
+        channel?.postMessage("session");
+        modal.close();
+        modal.innerHTML = "";
+        historyHome();
+        if (result.recovery)
+          show(
+            "Save your recovery code",
+            "<p>Store this code somewhere private. You’ll need it to reset your password. It’s shown only once.</p>" +
+              '<code class="recovery">' +
+              esc(result.recovery) +
+              "</code>" +
+              btn("copy-code", "Copy code", "secondary") +
+              btn("close", "I’ve saved my code", "primary"),
+          );
+      } finally {
+        lock(false);
+      }
+    },
+    signup
+      ? "Start with a new business. Browser records stay separate until you import a backup."
+      : login
+        ? "Open your businesses on this device."
+        : reset
+          ? "Use the private code you saved when you set your password."
+          : "Changing your password signs out other devices and replaces your recovery code.",
+    login
+      ? go("signup", "Create account") + go("reset", "Forgot password?")
+      : change
+        ? ""
+        : go("login", "Back to sign in"),
+  );
+}
+function historyHome() {
+  window.history.replaceState(null, "", "#home");
+  refresh();
+}
+function importForm() {
+  if (state.hidden) return message("Show balances before importing.");
+  show(
+    "Import records",
+    '<p>Choose a Sprint Katha JSON export. This creates a separate business and leaves existing records intact.</p><label>Backup file<input id="backup" type="file" accept=".json,application/json"></label>',
+  );
+  $("#backup").onchange = async (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+    if (file.size > 1500000) return error("Choose a backup under 1.5 MB.");
+    try {
+      const data = JSON.parse(await file.text());
+      const shop = restore(data),
+        totals = summary(shop);
+      if (!modal.open || !e.target.isConnected) return;
+      form(
+        "Review import",
+        pair("Accounts", totals.all.length) +
+          pair("Entries", shop.entries.length) +
+          pair("Products", shop.stock.length) +
+          pair("Cash", money(totals.cash)) +
+          textField("New business name", "name", shop.name),
+        "Import as new business",
+        (d) =>
+          update(
+            "import",
+            { file: data, name: d.name },
+            "Records imported",
+            "home",
+          ),
+      );
+    } catch {
+      error(
+        "Choose a valid version 1 Sprint Katha export from a non-demo business.",
+      );
+    }
+  };
+}
+
+function staffForm(id) {
+  const p = db.staff[id],
+    title = p ? "Edit staff" : "Add staff";
+  form(
+    title,
+    textField("Name", "name", p?.name) +
+      textField("Role", "role", p?.role) +
+      phone(p?.phone),
+    p ? "Save changes" : "Add staff",
+    (d) => update("staff", { ...d, id }, "Staff saved"),
+    "Staff records do not grant account access.",
+  );
+}
+function staffDetails(index) {
+  if (!index)
+    return show(db.owner, pair("Role", "Owner") + go("edit", "Edit business"));
+  const id = index - 1,
+    person = db.staff[id];
+  const attendance = Object.entries(person.attendance || {}).sort(([a], [b]) =>
+    b.localeCompare(a),
+  );
+  const payments = db.entries.filter((t) => t.staff === id);
+  show(
+    person.name,
+    pair("Role", esc(person.role)) +
+      (person.phone ? pair("Phone", esc(person.phone)) : "") +
+      pair("Total paid", money(payments.reduce((n, t) => n - t.cash, 0))) +
+      go("staff-edit:" + id, "Edit staff") +
+      '<div class="inline">' +
+      btn("attendance:" + id, "Attendance", "secondary") +
+      btn("wages:" + id, "Pay staff", "primary") +
+      "</div>" +
+      "<h3>Attendance</h3>" +
+      (attendance.map(([day, status]) => pair(day, esc(status))).join("") ||
+        empty("No attendance recorded")) +
+      "<h3>Payments</h3>" +
+      (payments.map(transaction).join("") || empty("No payments yet")),
+  );
+}
+function attendanceForm(id) {
+  const person = db.staff[id],
+    today = dayKey(Date.now());
+  form(
+    "Attendance",
+    field("Date", "day", 'required type="date" max="' + today + '"', today) +
+      '<label>Status<select name="status"><option>Present</option><option>Absent</option><option>Half day</option><option>Leave</option></select></label>',
+    "Save attendance",
+    (d) => update("attendance", { ...d, id }, "Attendance saved"),
+    person.name + " · Choose a date to add or update attendance.",
+  );
+  const day = $('[name="day"]');
+  day.onchange = () => {
+    $('[name="status"]').value = person.attendance?.[day.value] || "Present";
+  };
+  day.onchange();
+}
+function scanTools() {
+  return tools({
+    db,
+    user: state.user,
+    hidden: state.hidden,
+    show,
+    error,
+    form,
+    field,
+    partyForm,
+    stockForm,
+    cashForm,
+    update,
+    label: unit(),
+    addToCart(data) {
+      const i = db.stock.findIndex(
+        (p) =>
+          (data.barcode && p.barcode === data.barcode) ||
+          (data.name && p.name.toLowerCase() === data.name.toLowerCase()),
+      );
+      if (i < 0)
+        return error(
+          "No match. Add this product and its barcode in Inventory first.",
+        );
+      if ((cart[i] || 0) >= db.stock[i].qty)
+        return error("No more stock available.");
+      cart[i] = (cart[i] || 0) + 1;
+      billTotal();
+      $("#qty" + i).scrollIntoView({ block: "center" });
+    },
+  });
+}
+async function route(action) {
   const [a, b] = action.split(":"),
     i = +b;
   if (a === "skip") return $("#main").focus();
@@ -887,6 +1500,38 @@ function route(action) {
     return navigate(a);
   }
   switch (a) {
+    case "special":
+      return scanTools().settings();
+    case "share-card":
+      return scanTools().share();
+    case "devices":
+      return scanTools().devices();
+    case "welcome":
+      return navigate("login");
+    case "link-google":
+      try {
+        await scanTools().startGoogle(true);
+      } catch (e) {
+        error(e.message);
+      }
+      return;
+    case "link-phone":
+      return navigate("link-phone");
+    case "revoke":
+      try {
+        await request("revoke-others", {});
+        modal.close();
+        message("Other devices signed out");
+      } catch (e) {
+        error(e.message);
+      }
+      return;
+    case "contacts":
+      return scanTools().importContact(b === "supplier", !!b);
+    case "contacts-file":
+      return scanTools().file(b === "supplier", !!b);
+    case "scan":
+      return scanTools().scan(b);
     case "close":
       return modal.close();
     case "switch":
@@ -897,25 +1542,30 @@ function route(action) {
             row(
               "shop:" + j,
               x.name,
-              x.demo ? "Demo business" : "Local business",
+              state.user
+                ? "Account business"
+                : x.demo
+                  ? "Demo business"
+                  : "Local business",
               db === x ? icon("check") : icon("chevron-right", 16),
               tile("store", "violet"),
             ),
           )
-          .join("") + primary("new", "New business"),
+          .join("") +
+          primary("new", "New business") +
+          (state.user
+            ? go("logout", "Sign out")
+            : go("welcome", "Sign in or create account")),
       );
     case "shop":
-      return update(
-        (shop, next) => (next.active = i),
-        "Business switched",
-        "home",
-      );
+      return update("switch", { index: i }, "Business switched", "home");
     case "new":
     case "edit":
       return businessForm(a === "edit");
     case "hide":
       return update(
-        (shop, next) => (next.hidden = !next.hidden),
+        "hide",
+        {},
         state.hidden ? "Balances visible" : "Balances hidden",
       );
     case "calc":
@@ -925,7 +1575,11 @@ function route(action) {
     case "more":
       return show(
         "All tools",
-        [...actions, ...menu.slice(1)]
+        [
+          ["scan", "Sprint Camera", "scan", "violet"],
+          ...actions,
+          ...menu.slice(1),
+        ]
           .map(([id, label, symbol, col]) =>
             row(
               id,
@@ -960,7 +1614,7 @@ function route(action) {
     case "alerts":
     case "reminders": {
       if (a === "alerts")
-        update((shop) => (shop.seen = stats.low.length + stats.overdue.length));
+        update("seen", { count: stats.low.length + stats.overdue.length });
       return show(
         a === "alerts" ? "Notifications" : "Reminders",
         stats.overdue.map((p) => partyRow(p, true)).join("") +
@@ -999,53 +1653,127 @@ function route(action) {
       return billTotal();
     case "record":
       return update(
-        (shop) => sale(shop, cart, billAccount === "" ? null : +billAccount),
+        "sale",
+        {
+          cart,
+          party: billAccount === "" ? null : +billAccount,
+          paid: billAccount === "" ? null : $("#paid").value,
+          due: billAccount === "" ? "" : $('[name="due"]').value,
+        },
         "Bill saved",
       );
-    case "staff-add":
+    case "reverse": {
+      if (state.hidden)
+        return error("Show balances before reversing an entry.");
+      const t = db.entries[i],
+        number = db.entries.length - i;
       return form(
-        "Add staff",
-        textField("Name") + textField("Role", "role") + phone(),
-        "Add staff",
-        (d) => update((shop) => shop.staff.push(d), "Staff member added"),
-      );
-    case "staff-view": {
-      const person = i ? db.staff[i - 1] : { name: db.owner, role: "Owner" };
-      return show(
-        person.name,
-        pair("Role", esc(person.role)) +
-          (person.phone ? pair("Phone", esc(person.phone)) : ""),
+        "Reverse entry #" + number,
+        pair(t.note, esc(t.name)) +
+          pair("Cash adjustment", money(-t.cash, true)) +
+          (t.delta ? pair("Khata adjustment", money(-t.delta, true)) : "") +
+          (t.lines ? "<p>Sold quantities will return to stock.</p>" : "") +
+          field("Reason", "reason", 'required maxlength="80"'),
+        "Confirm reversal",
+        (d) => update("reverse", { ...d, number }, "Reversal recorded"),
+        "The original entry stays in your records. An opposite entry will be recorded today.",
       );
     }
+    case "statement":
+      return statement(i);
+    case "print":
+      if (state.hidden) return error("Show balances before printing.");
+      return window.print();
+    case "report":
+      return report();
+    case "remind":
+      return remind(i);
+    case "copy-reminder":
+      try {
+        await navigator.clipboard.writeText($("#reminder").textContent);
+        $('[data-action="copy-reminder"]').textContent = "Copied";
+      } catch {
+        error("Select the message and copy it manually.");
+      }
+      return;
+    case "login":
+    case "signup":
+    case "password":
+    case "reset":
+      return accountForm(a);
+    case "copy-code":
+      try {
+        await navigator.clipboard.writeText($(".recovery").textContent);
+        $('[data-action="copy-code"]').textContent = "Copied";
+      } catch {
+        error("Select the code and copy it manually.");
+      }
+      return;
+    case "logout":
+      lock(true);
+      try {
+        await request("logout", {});
+        channel?.postMessage("session");
+        signOut();
+        lock(false);
+        message("Signed out");
+      } catch (e) {
+        lock(false);
+        error(e.message);
+      }
+      return;
+    case "import":
+      return importForm();
+    case "party-edit":
+      return partyForm(stats.all[i].supplier, i);
+    case "staff-add":
+      return staffForm();
+    case "staff-edit":
+      return staffForm(i);
+    case "staff-view":
+      return staffDetails(i);
+    case "attendance":
+      return attendanceForm(i);
+    case "wages":
+      return form(
+        "Pay staff",
+        pair("Staff member", esc(db.staff[i].name)) +
+          rupees() +
+          field("Note (optional)", "note", 'maxlength="80"'),
+        "Record cash out",
+        (d) =>
+          update("wages", { ...d, id: i }, "Payment recorded in the cash book"),
+      );
     case "filter":
       filter = b;
       render();
       return;
     case "export": {
       if (state.hidden) return message("Show balances before exporting.");
-      const a = document.createElement("a");
-      a.href = URL.createObjectURL(
-        new Blob(
-          [
-            JSON.stringify(
-              { version: 1, currency: "PKR", unit: "paisa", business: db },
-              null,
-              2,
-            ),
-          ],
-          { type: "application/json" },
-        ),
+      const { id, revision, ...business } = db;
+      download(
+        JSON.stringify({
+          version: 1,
+          currency: currencyCode(),
+          unit: currencyCode() === "PKR" ? "paisa" : "minor",
+          business,
+        }),
+        "application/json",
+        "json",
       );
-      a.download = "Sprint-Katha-" + dayKey(Date.now()) + ".json";
-      a.click();
-      setTimeout(() => URL.revokeObjectURL(a.href), 3000);
       return;
     }
   }
 }
 document.addEventListener("click", (e) => {
   const button = e.target.closest("button[data-action]");
-  if (button) return route(button.dataset.action);
+  if (busy || root.hidden) return;
+  if (button?.dataset.action === "retry") return start();
+  if (button?.dataset.action === "guest") {
+    state = guest();
+    return render();
+  }
+  if (button && state) return route(button.dataset.action);
   if (e.target === modal) {
     const r = modal.getBoundingClientRect();
     if (
@@ -1058,9 +1786,16 @@ document.addEventListener("click", (e) => {
   }
 });
 document.addEventListener("keydown", (e) => {
-  if (!root.hidden && (e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
+  if (!state || root.hidden || busy || modal.open || $(".camera-panel")) return;
+  if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
     e.preventDefault();
     search();
   }
 });
-render();
+modal.addEventListener("close", () => {
+  if (!modal.open) modal.innerHTML = "";
+});
+modal.addEventListener("cancel", (e) => {
+  if (busy) e.preventDefault();
+});
+start();

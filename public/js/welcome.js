@@ -1,8 +1,10 @@
 import { icon, menu, themeButton } from "./ui.js";
 import { mountSetup } from "./setup.js";
 
-// These views only demonstrate the sign-in screens. Guest access starts with a
-// business card preview. No identity or session is created here.
+import { activate, leaveAccess, phoneScreen, deviceScreen } from "./access.js";
+const query = new URLSearchParams(location.search);
+if (query.has("state") && (query.has("code") || query.has("error")))
+  history.replaceState(null, "", "/#oauth");
 const welcome = document.querySelector("#welcome");
 const root = document.querySelector("#root");
 const google = `<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24">
@@ -18,26 +20,20 @@ const choices = `
 <a class="choice google" href="#google">${google}Continue with Google</a>
 <a class="choice phone" href="#phone">${icon("smartphone", 21)}Continue with phone</a>
 </div>
+<div class="auth-links"><a href="#email">Email &amp; password</a><a href="#device">${icon("scan", 17)} QR sign-in</a></div>
 <div class="or">or</div>
 ${guest}
 <p class="guest-hint">${icon("monitor", 16)}Guest data stays in this browser.</p>
 `;
-const previewTag = '<span class="preview-tag">Design preview</span>';
 const screens = {
   login: choices,
-  google: `${previewTag}<h1>Google sign-in</h1>
- <p class="subtitle">Google sign-in isn’t connected yet. You can explore the dashboard as a guest.</p>
- <div class="provider-demo">${google}Continue with Google</div>
- ${guest}`,
-  phone: `${previewTag}<h1>Phone sign-in</h1>
- <p class="subtitle">Use a sample number to preview this screen. No SMS will be sent.</p>
- <label class="phone-label" for="demo-phone">Mobile number</label>
- <div class="phone-field"><span>+92</span><input type="tel" inputmode="numeric" autocomplete="off" id="demo-phone" maxlength="12" placeholder="300 1234567"></div>
- <a class="choice phone" href="#code">Preview code screen${icon("arrow-right", 18)}</a>`,
-  code: `${previewTag}<h1>Verification code</h1>
- <p class="subtitle">This is a preview of the six-digit code screen. No code is required.</p>
- <div class="pin-preview" aria-hidden="true">${"<span>–</span>".repeat(6)}</div>
- ${guest}`,
+  google:
+    '<h1>Google sign-in</h1><p class="subtitle">Connecting to Google…</p>',
+  oauth:
+    '<h1>Google sign-in</h1><p class="subtitle">Checking your account…</p>',
+  phone: phoneScreen(),
+  "link-phone": phoneScreen(true),
+  device: deviceScreen,
 };
 const info = {
   guide: {
@@ -49,7 +45,7 @@ const info = {
       [
         "store",
         "Choose a business",
-        "Choose Continue as guest to preview your business card. You can skip setup to explore a sample shop. To create a local ledger, select the shop icon on the dashboard and choose New business.",
+        "Sign in for server-backed records, or choose Continue as guest to create a local shop. Skip setup to explore sample records.",
       ],
       [
         "user-round-plus",
@@ -71,18 +67,17 @@ const info = {
   terms: {
     title: "Terms & conditions",
     icon: "scroll-text",
-    intro:
-      "These terms describe the current guest version of Sprint Katha by Team Sprint.",
+    intro: "These terms describe Sprint Katha by Team Sprint.",
     sections: [
       [
         "book-open",
-        "Using the preview",
-        "Use sample records while you explore the app. Google and phone screens are design previews. They do not sign you in, verify your identity or protect this device.",
+        "Account access",
+        "Keep sign-in and recovery codes private. Only approve a QR code shown on your own device. Approval gives full access to your businesses.",
       ],
       [
         "users",
         "Your responsibilities",
-        "Only enter information you have permission to use. Keep personal details, customer information and confidential records out of this preview.",
+        "Only enter information you have permission to use. Get consent before importing contacts or saving ID numbers. Check every scanned record before saving.",
       ],
       [
         "wallet",
@@ -92,7 +87,7 @@ const info = {
       [
         "hard-drive",
         "Keeping your records",
-        "Local data can be lost if you clear site storage or change browsers. Keep independent copies of any records you need. The JSON download is an export, with no restore feature in this version.",
+        "Local data can be lost if you clear site storage or change browsers. Keep independent copies of any records you need. You can import a supported JSON backup into a new business after signing in.",
       ],
     ],
   },
@@ -105,12 +100,12 @@ const info = {
       [
         "monitor",
         "What stays on this device",
-        "Business details, customer and supplier information, bills, stock, staff entries and display preferences are saved in this browser for this site. This version does not sync them to a cloud account.",
+        "Camera frames, ID images and receipt photos are processed on this device. Only fields you choose to save enter your business records. Guest records stay in browser storage. Signed-in business records, including saved contact and ID details, are stored on the server.",
       ],
       [
         "smartphone",
-        "Sign-in previews",
-        "The Google screen does not connect to Google. The phone screen does not send or save the number you type. The app does not issue or check verification codes. Business setup details and logo previews stay in the page until you leave it. They are not uploaded or saved.",
+        "Accounts & providers",
+        "Sign-in uses a session cookie. Google shares your verified email and account identifier when you use Google. Twilio Verify receives the number and verification request for SMS access. Linked identifiers are saved on the account. QR login issues a separate session. Revoke other devices in Settings.",
       ],
       [
         "shield",
@@ -197,11 +192,15 @@ function aboutTeam(backTo) {
   </main></div>`;
 }
 let currentPage;
-function display() {
+async function display() {
   const id = location.hash.slice(1);
   const previousPage = currentPage;
   currentPage = id;
-  const dashboard = menu.some(([name]) => name === id);
+  leaveAccess();
+  const dashboard =
+    menu.some(([name]) => name === id) ||
+    id === "email" ||
+    /^approve\/[a-f0-9]{64}$/.test(id);
   root.hidden = !dashboard;
   welcome.hidden = dashboard;
   if (dashboard) {
@@ -210,13 +209,14 @@ function display() {
       welcome.replaceChildren();
       window.scrollTo(0, 0);
     }
-    if (!root.firstElementChild) import("./app.js");
+    import("./app.js");
     return;
   }
   document.querySelector("#modal").close();
   document.querySelector("#toast").textContent = "";
-  if (id === "setup") {
-    mountSetup(welcome, brand);
+  if (id === "setup" || id === "card") {
+    await mountSetup(welcome, brand);
+    if (location.hash.slice(1) !== id) return;
   } else if (id === "about") {
     welcome.innerHTML = aboutTeam(
       previousPage === "settings" ? "settings" : "login",
@@ -229,8 +229,12 @@ function display() {
     welcome.querySelector(".signin").innerHTML =
       (screen === "login"
         ? ""
-        : back("Back", screen === "code" ? "phone" : "login")) +
-      screens[screen];
+        : back("Back", screen === "link-phone" ? "settings" : "login")) +
+      screens[screen] +
+      '<p id="access-error" role="alert"></p>';
+    if (screen === "device")
+      document.querySelector("#refresh-pair").onclick = () => location.reload();
+    activate(screen, query);
   }
   const h = welcome.querySelector("h1");
   document.title = h.textContent + " · Sprint Katha";

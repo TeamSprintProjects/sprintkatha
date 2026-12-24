@@ -1,0 +1,401 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { handle } from "../server/api.js";
+import { openStore } from "../server/local.js";
+import { summary } from "../public/js/ledger.js";
+
+const origin = "https://shop.example";
+const credentials = { email: "Shop@example.org", password: "testing-password" };
+const config = {
+  ...credentials,
+  name: "Lahore",
+  owner: "Ali",
+  amount: "40.50",
+};
+function fixture(t, env = {}) {
+  const db = openStore();
+  t.after(() => db.close());
+  async function call(path, data, cookie = "", from = origin) {
+    const req = new Request(origin + "/api/" + path, {
+      method: data ? "POST" : "GET",
+      headers: { origin: from, "content-type": "application/json", cookie },
+      body: data ? JSON.stringify(data) : undefined,
+    });
+    const res = await handle(req, db, "localhost", env);
+    assert.equal(res.headers.get("cache-control"), "no-store");
+    const setCookie = res.headers.get("set-cookie");
+    return {
+      status: res.status,
+      body: await res.json(),
+      setCookie,
+      cookie: setCookie?.split(";")[0],
+    };
+  }
+  const command = (session, action, data, overrides = {}) =>
+    call(
+      "command",
+      {
+        user: session.body.user.id,
+        shop: session.body.shop.id,
+        revision: session.body.shop.revision,
+        action,
+        data,
+        ...overrides,
+      },
+      session.cookie,
+    );
+  return { call, command, db };
+}
+test("sign in, wrong passwords, CSRF, recovery, rotation and logout", async (t) => {
+  const { call, db } = fixture(t);
+  assert.equal(
+    (await call("signup", config, "", "https://other.example")).status,
+    403,
+  );
+  assert.equal(
+    (await call("signup", { ...config, password: "short" })).status,
+    400,
+  );
+  const a = await call("signup", config);
+  assert.equal(a.status, 200);
+  assert.match(
+    a.setCookie,
+    /__Host-sk_session=.+; Path=\/; HttpOnly; SameSite=Strict;.*Secure/,
+  );
+  assert.equal(a.body.user.email, "shop@example.org");
+  const raw = db.prepare("SELECT password,recovery FROM owners").bind().first();
+  assert.notEqual(raw.password, config.password);
+  assert.notEqual(raw.recovery, a.body.recovery);
+  assert.equal(
+    (await call("login", { ...credentials, password: "wrong-password" }))
+      .status,
+    401,
+  );
+  const b = await call("login", credentials);
+  assert.equal(b.body.shop.id, a.body.shop.id);
+  assert.notEqual(a.cookie, b.cookie);
+  const reset = {
+    email: config.email,
+    code: a.body.recovery,
+    password: "replacement-1",
+  };
+  const c = await call("reset", reset);
+  assert.equal(c.status, 200);
+  assert.notEqual(c.body.recovery, a.body.recovery);
+  assert.equal((await call("reset", reset)).status, 400);
+  for (const cookie of [a.cookie, b.cookie]) {
+    assert.equal((await call("state", null, cookie)).body.user, null);
+  }
+  assert.equal((await call("login", credentials)).status, 401);
+  const d = await call(
+    "password",
+    { ...credentials, current: reset.password },
+    c.cookie,
+  );
+  assert.equal(d.status, 200);
+  assert.equal((await call("state", null, c.cookie)).body.user, null);
+  assert.equal((await call("logout", {}, d.cookie)).status, 200);
+  assert.equal((await call("state", null, d.cookie)).body.user, null);
+});
+test("requests are limited and sessions expire", async (t) => {
+  const { call, db } = fixture(t);
+  const a = await call("signup", config);
+  db.prepare("UPDATE sessions SET expires=0").bind().run();
+  assert.equal((await call("state", null, a.cookie)).body.user, null);
+  db.prepare("UPDATE attempts SET hits=100").bind().run();
+  assert.equal((await call("login", credentials)).status, 429);
+});
+test("a shop is isolated even when another owner knows its ID", async (t) => {
+  const { call, command } = fixture(t);
+  const a = await call("signup", config);
+  const b = await call("signup", { ...config, email: "other@example.org" });
+  assert.equal(
+    (await call("state?shop=" + a.body.shop.id, null, b.cookie)).status,
+    404,
+  );
+  assert.equal(
+    (await command(b, "in", config, { shop: a.body.shop.id })).status,
+    404,
+  );
+  assert.equal(
+    (await command(b, "in", config, { user: a.body.user.id })).status,
+    403,
+  );
+  assert.equal((await call("command", {})).status, 401);
+  assert.equal((await command(a, "create", config)).status, 400);
+  const shop = await command(a, "create", { ...config, name: "Karachi" });
+  assert.equal(shop.body.shops.length, 2);
+  assert.equal((await call("state", null, b.cookie)).body.shops.length, 1);
+});
+test("racing split bills cannot double-sell the same stock or overwrite a payment", async (t) => {
+  const { call, command } = fixture(t);
+  const a = await call("signup", config);
+  async function save(action, data) {
+    const res = await command(a, action, data);
+    assert.equal(res.status, 200, res.body.error);
+    a.body = res.body;
+  }
+  await save("party", { name: "Customer", amount: "0", supplier: false });
+  await save("stock", { name: "Rice", qty: 2, amount: "100.25" });
+  const sale = {
+    party: 0,
+    cart: { 0: 2 },
+    paid: "50",
+    price: 1,
+    cash: 77,
+    due: "2025-05-31",
+  };
+  assert.equal(
+    (await command(a, "sale", { ...sale, paid: "205" })).status,
+    400,
+  );
+  assert.equal(
+    (await command(a, "sale", { ...sale, cart: { 0: 3 } })).status,
+    400,
+  );
+  assert.equal(
+    (await command(a, "sale", { ...sale, cart: { constructor: 1 } })).status,
+    400,
+  );
+  const responses = await Promise.all([
+    command(a, "sale", sale),
+    command(a, "sale", sale),
+  ]);
+  assert.deepEqual(responses.map((r) => r.status).sort(), [200, 409]);
+  assert.equal((await command(a, "sale", sale)).status, 409);
+  a.body = (await call("state", null, a.cookie)).body;
+  const { shop } = a.body;
+  assert.equal(shop.stock[0].qty, 0);
+  assert.equal(shop.entries.length, 1);
+  assert.equal(shop.entries[0].lines[0].price, 10025);
+  assert.equal(summary(shop).cash, 9050);
+  assert.equal(summary(shop).receivable, 15050);
+  assert.equal(
+    (await command(a, "settle", { id: 0, amount: "151" })).status,
+    400,
+  );
+  await save("settle", { id: 0, amount: "150.50" });
+  assert.equal(summary(a.body.shop).receivable, 0);
+  assert.equal(summary(a.body.shop).cash, 24100);
+  assert.equal(
+    (
+      await call(
+        "state?shop=" + shop.id + "&revision=" + a.body.shop.revision,
+        null,
+        a.cookie,
+      )
+    ).body.shop,
+    undefined,
+  );
+  const file = {
+    version: 1,
+    currency: "PKR",
+    unit: "paisa",
+    business: a.body.shop,
+  };
+  const imported = await command(a, "import", { file, name: "New shop" });
+  assert.equal(imported.status, 200, imported.body.error);
+  assert.notEqual(imported.body.shop.id, shop.id);
+  assert.equal(summary(imported.body.shop).cash, 24100);
+  assert.equal(imported.body.shop.entries[0].note, "Payment received");
+  file.business.entries[1].cash = 10;
+  assert.equal(
+    (await command(a, "import", { file, name: "Broken" })).status,
+    400,
+  );
+  assert.equal((await call("state", null, a.cookie)).body.shops.length, 2);
+});
+
+test("QR codes require a separate proof, owner approval and one-time redemption", async (t) => {
+  const { call, db } = fixture(t);
+  const owner = await call("signup", config);
+  const { body: pair } = await call("pair-start", {});
+  assert.equal((await call("pair-status", pair)).body.waiting, true);
+  assert.equal((await call("pair-approve", pair)).status, 401);
+  const { id, digits } = pair;
+  assert.equal(
+    (await call("pair-approve", { id, digits: "wrong" }, owner.cookie)).status,
+    400,
+  );
+  assert.equal(
+    (await call("pair-inspect", { id }, owner.cookie)).body.digits,
+    digits,
+  );
+  const approve = () => call("pair-approve", { id, digits }, owner.cookie);
+  assert.equal((await approve()).status, 200);
+  assert.equal((await approve()).status, 410);
+  assert.equal(
+    (await call("pair-finish", { id, secret: "0".repeat(64) })).status,
+    410,
+  );
+  const results = await Promise.all([
+    call("pair-finish", pair),
+    call("pair-finish", pair),
+  ]);
+  assert.deepEqual(results.map((r) => r.status).sort(), [200, 410]);
+  const linked = results.find((r) => r.status === 200);
+  assert.notEqual(owner.cookie, linked.cookie);
+  assert.equal(
+    (await call("state", null, linked.cookie)).body.shop.id,
+    owner.body.shop.id,
+  );
+  assert.equal((await call("access-info", {}, owner.cookie)).body.devices, 2);
+  await call("revoke-others", {}, owner.cookie);
+  assert.equal((await call("state", null, linked.cookie)).body.user, null);
+  const cancelled = await call("pair-start", {});
+  await call("pair-cancel", cancelled.body);
+  assert.equal(
+    (await call("pair-approve", cancelled.body, owner.cookie)).status,
+    410,
+  );
+  const timeout = await call("pair-start", {});
+  db.prepare("UPDATE challenges SET expires=1").bind().run();
+  assert.equal(
+    (await call("pair-approve", timeout.body, owner.cookie)).status,
+    410,
+  );
+});
+test("provider screens fail closed without secrets", async (t) => {
+  const { call } = fixture(t);
+  assert.equal(
+    (await call("phone-start", { phone: "03001234567" })).status,
+    503,
+  );
+  assert.equal((await call("google-start", {})).status, 503);
+});
+test("Google uses single-use state, a verified provider identity and explicit account linking", async (t) => {
+  const { call } = fixture(t, {
+    GOOGLE_CLIENT_ID: "client",
+    GOOGLE_CLIENT_SECRET: "secret",
+  });
+  let valid = true;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (url === "https://oauth2.googleapis.com/token") {
+      assert.equal(options.body.get("redirect_uri"), origin + "/");
+      assert.equal(options.body.get("code"), "one-time-code");
+      assert.ok(options.body.get("code_verifier"));
+      return Response.json({ access_token: "test-token" });
+    }
+    assert.equal(url, "https://openidconnect.googleapis.com/v1/userinfo");
+    assert.equal(options.headers.Authorization, "Bearer test-token");
+    return Response.json({
+      sub: "google-test",
+      email: config.email,
+      email_verified: valid,
+    });
+  });
+  const start = async (cookie) =>
+    (await call("google-start", { link: !!cookie }, cookie)).body;
+  const finish = (data, cookie) =>
+    call("google-finish", { ...data, code: "one-time-code" }, cookie);
+  const a = await start();
+  assert.ok(new URL(a.url).searchParams.get("code_challenge"));
+  assert.equal((await finish({ ...a, secret: "bad" })).status, 400);
+  valid = false;
+  assert.equal((await finish(a)).status, 400);
+  valid = true;
+  assert.equal((await finish(a)).status, 410);
+  const owner = await call("signup", config);
+  assert.equal((await finish(await start())).status, 409);
+  assert.equal(
+    (await finish(await start(owner.cookie), owner.cookie)).body.linked,
+    true,
+  );
+  const login = await finish(await start());
+  assert.equal(
+    (await call("state", null, login.cookie)).body.shop.id,
+    owner.body.shop.id,
+  );
+});
+test("Twilio Verify is bound to the requested number and server-issued SID", async (t) => {
+  const { call } = fixture(t, {
+    TWILIO_ACCOUNT_SID: "ACsample",
+    TWILIO_AUTH_TOKEN: "token",
+    TWILIO_VERIFY_SERVICE_SID: "VAsample",
+  });
+  const phone = "+923001234567";
+  let verified = phone;
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    assert.ok(
+      url.startsWith("https://verify.twilio.com/v2/Services/VAsample/"),
+    );
+    if (url.endsWith("/Verifications")) {
+      assert.equal(options.body.get("To"), phone);
+      return Response.json({ sid: "VEtest", status: "pending" });
+    }
+    assert.equal(options.body.get("VerificationSid"), "VEtest");
+    return Response.json({
+      to: verified,
+      sid: "VEtest",
+      status: options.body.get("Code") === "654321" ? "approved" : "pending",
+    });
+  });
+  const a = await call("phone-start", { phone: "0300 1234567" });
+  assert.equal(a.status, 200);
+  assert.equal((await call("phone-start", { phone })).status, 429);
+  const check = (code) => call("phone-finish", { ...a.body, code });
+  assert.equal((await check("123456")).status, 400);
+  verified = "+923009999999";
+  assert.equal((await check("654321")).status, 400);
+  verified = phone;
+  const result = await check("654321");
+  assert.equal(result.body.created, true);
+  assert.equal((await check("654321")).status, 410);
+  assert.equal(
+    (await call("state", null, result.cookie)).body.user.email,
+    phone,
+  );
+  assert.equal(
+    (await call("access-info", {}, result.cookie)).body.password,
+    false,
+  );
+});
+test("saved business card and scanned fields survive refresh and import", async (t) => {
+  const { call, command } = fixture(t);
+  const session = await call("signup", config);
+  const save = async (action, data) => {
+    const next = await command(session, action, data);
+    assert.equal(next.status, 200, next.body.error);
+    session.body = next.body;
+  };
+  const profile = {
+    currency: "PKR",
+    type: "Retail shop",
+    address: "Mardan",
+    phone: "03001234567",
+    logo: "",
+  };
+  await save("profile", { ...config, profile });
+  await save("party", {
+    supplier: false,
+    name: "Example",
+    amount: "0",
+    cnic: "1234512345678",
+    email: "customer@example.org",
+    address: "Test",
+  });
+  await save("stock", {
+    name: "Milk",
+    barcode: "12345678",
+    qty: 2,
+    amount: "250",
+  });
+  assert.equal(
+    (
+      await command(session, "stock", {
+        name: "Other",
+        barcode: "12345678",
+        qty: 1,
+        amount: "2",
+      })
+    ).status,
+    400,
+  );
+  const loaded = (await call("state", null, session.cookie)).body.shop;
+  assert.deepEqual(loaded.profile, profile);
+  const file = { business: loaded, version: 1, currency: "PKR", unit: "paisa" };
+  await save("import", { file, name: "Imported" });
+  assert.equal(session.body.shop.parties[0].cnic, "12345-1234567-8");
+  assert.equal(session.body.shop.stock[0].barcode, "12345678");
+  assert.deepEqual(session.body.shop.profile, profile);
+});

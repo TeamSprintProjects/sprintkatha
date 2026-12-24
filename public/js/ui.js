@@ -95,7 +95,10 @@ function shell(db) {
 // Only replace the page body when its displayed content has actually changed.
 let previousContent;
 export function renderLayout(root, content, page, db, hidden, unread, canSave) {
-  if (!root.firstElementChild) root.innerHTML = shell(db);
+  if (!root.querySelector("#page-content")) {
+    root.innerHTML = shell(db);
+    previousContent = undefined;
+  }
   const mobilePage = ["customers", "suppliers"].includes(page)
     ? "khata"
     : bottomMenu.some(([id]) => id === page)
@@ -131,7 +134,13 @@ export function renderLayout(root, content, page, db, hidden, unread, canSave) {
   intro.hidden = page !== "home";
   if (!intro.hidden) {
     intro.querySelector("h1").textContent = db.name;
-    intro.querySelector(".tag").textContent = db.demo ? "Demo" : "Local";
+    const tag = intro.querySelector(".tag");
+    tag.textContent = db.id
+      ? "Account"
+      : (db.demo ? "Demo" : "Local") + " · Sign in";
+    tag.dataset.action = db.id ? "settings" : "welcome";
+    tag.title = db.id ? "Account settings" : "Sign in";
+    tag.setAttribute("aria-label", tag.title);
   }
   if (content !== previousContent) {
     root.querySelector("#page-content").innerHTML = content;
@@ -140,10 +149,10 @@ export function renderLayout(root, content, page, db, hidden, unread, canSave) {
 }
 export function heading(db, page, cta = "") {
   const name = menu.find((x) => x[0] === page)?.[1];
-  return `<div class="heading"><div><div class="name"><h1>${esc(page === "home" ? db.name : name)}</h1><span class="tag">${db.demo ? "Demo" : "Local"}</span></div>${page === "home" ? dateLine() : "<p>" + esc(db.name) + "</p>"}</div>${cta}</div>`;
+  return `<div class="heading"><div><div class="name"><h1>${esc(page === "home" ? db.name : name)}</h1>${db.id ? btn("settings", "Account", "tag", "Account settings") : btn("welcome", (db.demo ? "Demo" : "Local") + " · Sign in", "tag", "Sign in")}</div>${page === "home" ? dateLine() : "<p>" + esc(db.name) + "</p>"}</div>${cta}</div>`;
 }
 function quickLinks() {
-  return `<section class="quick">${title("Quick links", go("more", "All tools"))}<div class="links">${actions.map(([id, label, , col]) => btn(id, '<img src="assets/' + id + '.svg" alt="">' + icon("arrow-up-right", 17) + "<span>" + label + "</span>", "shortcut " + col)).join("")}</div></section>`;
+  return `<section class="quick">${title("Quick links", '<div class="inline">' + btn("scan", icon("scan", 18) + "Sprint Camera", "link camera-link") + go("more", "All tools") + "</div>")}<div class="links">${actions.map(([id, label, , col]) => btn(id, '<img src="assets/' + id + '.svg" alt="">' + icon("arrow-up-right", 17) + "<span>" + label + "</span>", "shortcut " + col)).join("")}</div></section>`;
 }
 export function graph(series, hide) {
   if (hide)
