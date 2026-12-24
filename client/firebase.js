@@ -25,9 +25,11 @@ async function complete(operation, create = false) {
   try {
     const { user } = await operation;
     if (create || (!user.emailVerified && user.email)) {
-      await sendEmailVerification(user);
+      await sendEmailVerification(user, {
+        url: location.origin + "/#firebase-email",
+      });
       return {
-        message: "Check your inbox and verify your email, then sign in again.",
+        sent: "verify",
       };
     }
     return { token: await user.getIdToken() };
@@ -45,11 +47,15 @@ export function googleLogin() {
 }
 export async function emailLogin(mode, email, password) {
   if (mode === "reset") {
-    await sendPasswordResetEmail(auth, email);
-    return {
-      message:
-        "If this address has a Firebase account, check your email for a password reset link.",
-    };
+    try {
+      await sendPasswordResetEmail(auth, email, {
+        url: location.origin + "/#firebase-email",
+      });
+    } catch (e) {
+      if (!["auth/user-not-found", "auth/user-disabled"].includes(e.code))
+        throw e;
+    }
+    return { sent: "reset" };
   }
   return mode === "create"
     ? complete(createUserWithEmailAndPassword(auth, email, password), true)

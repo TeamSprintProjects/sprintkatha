@@ -189,6 +189,10 @@ async function start() {
       if (e.status !== 404) throw e;
       result = await load();
     }
+    if (result.owner) {
+      location.replace("#owner");
+      return;
+    }
     state = result.user ? connected(result) : guest();
   } catch (e) {
     root.innerHTML =
@@ -1311,7 +1315,22 @@ function download(text, type, extension) {
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 3000);
 }
-function accountForm(action) {
+async function accountForm(action) {
+  try {
+    const options = await request("providers", {});
+    if (options.firebase) {
+      modal.close();
+      return navigate(
+        action === "signup"
+          ? "firebase-create"
+          : action === "login"
+            ? "firebase-email"
+            : "firebase-reset",
+      );
+    }
+  } catch (e) {
+    return error(e.message);
+  }
   const signup = action === "signup",
     login = action === "login",
     reset = action === "reset",

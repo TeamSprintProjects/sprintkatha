@@ -1,3 +1,4 @@
+import { grant, issueOwner, ownerRead } from "./owner.js";
 import { access, random, digest, hex } from "./access.js";
 import { createShop } from "../public/js/commands.js";
 import {
@@ -155,9 +156,9 @@ async function auth(db, sql, ip, action, data, session) {
     body: { ...(await snapshot(db, sql, user, "", -1)), recovery },
   };
 }
-async function body(request) {
-  if (Number(request.headers.get("content-length")) > limit)
-    throw new Problem(413, "Choose a smaller backup (maximum 1.5 MB).");
+async function body(request, max) {
+  if (Number(request.headers.get("content-length")) > max)
+    throw new Problem(413, "Request too large.");
   if (!request.body) throw new Problem(400, "Missing request.");
   const reader = request.body.getReader(),
     decoder = new TextDecoder();
@@ -167,7 +168,7 @@ async function body(request) {
     const part = await reader.read();
     if (part.done) break;
     size += part.value.length;
-    if (size > limit) throw new Problem(413, "Request too large.");
+    if (size > max) throw new Problem(413, "Request too large.");
     value += decoder.decode(part.value, { stream: true });
   }
   const data = validate(() => JSON.parse(value + decoder.decode()));
@@ -190,14 +191,14 @@ export async function handle(request, db, ip, env = {}) {
     url.protocol === "http:" &&
     ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname);
   const name = local ? "sk_session" : "__Host-sk_session";
-  function cookie(token) {
+  function cookie(token, ttl = lifetime) {
     headers.set(
       "Set-Cookie",
       name +
         "=" +
         token +
         "; Path=/; HttpOnly; SameSite=Strict; Max-Age=" +
-        (token ? lifetime : 0) +
+        (token ? ttl : 0) +
         (local ? "" : "; Secure"),
     );
   }
@@ -224,6 +225,30 @@ export async function handle(request, db, ip, env = {}) {
       .find((x) => x.startsWith(name + "="))
       ?.slice(name.length + 1);
     const hash = token ? await digest(token) : "";
+    const privileged = token?.startsWith("owner.")
+      ? await grant(sql, env, url.origin, hash)
+      : null;
+    if (privileged) {
+      if (!write)
+        return reply({ user: null, owner: true, expires: privileged.expires });
+      if (action === "logout") {
+        await db.batch([
+          sql("DELETE FROM owner_sessions WHERE token_hash=?", hash),
+          sql(
+            "INSERT INTO owner_activity(occurred,actor,action) VALUES(?,?,'logout')",
+            Date.now(),
+            privileged.actor,
+          ),
+        ]);
+        cookie("");
+        return reply({ user: null });
+      }
+      if (action !== "owner")
+        throw new Problem(403, "Sign out before switching accounts.");
+      const data = await body(request, 4096);
+      return reply(await ownerRead({ db, sql, data, access: privileged }));
+    }
+    if (action === "owner") throw new Problem(403, "Access unavailable.");
     const user = hash
       ? await sql(
           `SELECT o.id,o.email FROM owners o JOIN sessions s ON s.owner_id=o.id
@@ -252,13 +277,13 @@ export async function handle(request, db, ip, env = {}) {
       cookie("");
       return reply({ user: null });
     }
-    const data = await body(request);
-    if (
-      action !== "command" &&
-      Number(request.headers.get("content-length")) > 4096
-    )
-      throw new Problem(413, "Request too large.");
+    const data = await body(request, action === "command" ? limit : 4096);
     if (["signup", "login", "reset", "password"].includes(action)) {
+      if (env.FIREBASE_WEB_CONFIG || env.OWNER_GOOGLE_EMAIL)
+        throw new Problem(
+          403,
+          "Use verified email sign-in or the reset link sent to your inbox.",
+        );
       const result = await auth(db, sql, ip, action, data, user);
       cookie(result.token);
       return reply(result.body);
@@ -267,7 +292,22 @@ export async function handle(request, db, ip, env = {}) {
       if (!user) throw invalid();
       return reply(await execute(db, sql, user, data));
     }
-    const issue = async (owner, writes = [], created = false) => {
+    const issue = async (
+      owner,
+      writes = [],
+      created = false,
+      validAfter = 0,
+    ) => {
+      // Fixed seven-day expiry lets us recover each session's creation time.
+      // A verified password sign-in retires sessions issued before the reset.
+      if (validAfter)
+        writes.push(
+          sql(
+            "DELETE FROM sessions WHERE owner_id=? AND expires<=?",
+            owner.id,
+            validAfter + lifetime * 1000,
+          ),
+        );
       const session = random();
       await db.batch([
         ...writes,
@@ -294,6 +334,8 @@ export async function handle(request, db, ip, env = {}) {
         ip,
         origin: url.origin,
         issue,
+        issueOwner: (subject) =>
+          issueOwner({ db, sql, cookie, env, origin: url.origin }, subject),
         throttle: (key, max, net) => rateLimit(db, sql, ip, key, max, net),
       }),
     );

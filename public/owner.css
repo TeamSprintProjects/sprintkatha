@@ -1,0 +1,319 @@
+.ow-shell {
+  max-width: 1180px;
+  margin: auto;
+  padding: 0 clamp(16px, 4vw, 60px) 48px;
+  overflow-wrap: anywhere;
+}
+.ow-shell :is(h1, h2, h3, p, dl, dd) {
+  margin: 0;
+}
+.ow-shell button {
+  color: var(--primary);
+  font-weight: 650;
+  min-height: 42px;
+  padding: 8px 14px;
+  border-radius: 12px;
+}
+.ow-shell button:hover,
+.ow-shell summary:hover {
+  background: var(--hover);
+}
+.ow-shell button:focus-visible,
+.ow-shell summary:focus-visible {
+  outline-offset: -3px;
+}
+.ow-top,
+.ow-top strong,
+.ow-top span,
+.ow-metrics span,
+.ow-tools,
+.ow-pages,
+.ow-foot,
+.ow-shell nav,
+.ow-tools form,
+.ow-about {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.ow-top {
+  border-bottom: 1px solid var(--border);
+  padding: 16px 0;
+}
+.ow-top strong {
+  font: 600 21px Outfit;
+  letter-spacing: -0.65px;
+  margin-right: auto;
+}
+.ow-top span {
+  color: var(--good);
+  font-size: 13px;
+}
+.ow-top time {
+  color: var(--muted);
+  min-width: 44px;
+  text-align: right;
+}
+.ow-sub {
+  color: var(--primary);
+  font-weight: 650;
+  margin: 36px 0 12px;
+}
+.ow-sub button {
+  padding: 4px 0;
+}
+.ow-shell h1 {
+  font: 570 clamp(26px, 4vw, 40px)/1.14 Outfit;
+  letter-spacing: -0.035em;
+  margin-bottom: 24px;
+}
+.ow-shell h2 {
+  font: 580 22px Outfit;
+}
+.ow-shell h3 {
+  padding: 14px 20px 0;
+}
+.ow-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 28px;
+}
+.ow-metrics article,
+.ow-list,
+.ow-about {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+}
+.ow-metrics article {
+  padding: 20px;
+}
+.ow-metrics span,
+.ow-info,
+.ow-record dt,
+.ow-about dt,
+.ow-name small,
+.ow-foot,
+.ow-pages,
+.ow-empty,
+.ow-number {
+  color: var(--muted);
+}
+.ow-metrics svg {
+  color: var(--primary);
+}
+.ow-metrics article:first-child {
+  background: var(--tint);
+}
+.ow-metrics strong {
+  display: block;
+  font: 580 clamp(22px, 2.7vw, 32px) Outfit;
+  letter-spacing: -0.03em;
+  margin-top: 12px;
+}
+.ow-list {
+  overflow: hidden;
+}
+.ow-tools,
+.ow-pages {
+  justify-content: space-between;
+  flex-wrap: wrap;
+  padding: 18px 22px;
+}
+.ow-tools form {
+  border: 1px solid var(--border);
+  background: var(--bg);
+  border-radius: 13px;
+  padding-left: 14px;
+  max-width: 100%;
+}
+.ow-tools input {
+  border: 0;
+  padding: 0;
+  min-width: 0;
+  background: transparent;
+  color: var(--ink);
+  flex: 1;
+  font-size: 16px;
+}
+.ow-tools input::placeholder {
+  color: var(--muted);
+}
+.ow-shell .ow-row {
+  display: grid;
+  grid-template-columns: 42px 1fr auto 18px;
+  width: 100%;
+  align-items: center;
+  gap: 16px;
+  border-radius: 0;
+  padding: 16px 22px;
+  border-top: 1px solid var(--border);
+  color: var(--ink);
+  text-align: left;
+  cursor: pointer;
+}
+.ow-symbol {
+  display: grid;
+  place-items: center;
+  background: var(--tint);
+  color: var(--primary);
+  height: 42px;
+  border-radius: 14px;
+}
+.ow-name {
+  font-weight: 650;
+  font-size: 15px;
+}
+.ow-info {
+  text-align: right;
+}
+.ow-name small {
+  display: block;
+  font-size: 13px;
+  margin-top: 5px;
+  font-weight: 500;
+}
+.ow-pages {
+  border-top: 1px solid var(--border);
+  min-height: 54px;
+  padding-block: 9px;
+}
+.ow-pages span {
+  margin-right: auto;
+}
+.ow-foot {
+  justify-content: center;
+  margin: 24px auto !important;
+  font-size: 13px;
+}
+.ow-empty {
+  padding: 30px;
+  text-align: center;
+}
+.ow-about {
+  margin-bottom: 22px;
+}
+.ow-about img {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  border-radius: 15px;
+  margin-left: 18px;
+}
+.ow-shell dl {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(205px, 100%), 1fr));
+  gap: 18px;
+  flex: 1;
+  padding: 20px 22px;
+  min-width: 0;
+}
+.ow-shell dt {
+  font-size: 13px;
+  margin-bottom: 5px;
+  text-transform: capitalize;
+}
+.ow-shell dd {
+  line-height: 1.5;
+  font-weight: 600;
+}
+.ow-shell dd button {
+  min-height: 32px;
+  padding: 4px 8px;
+}
+.ow-shell nav {
+  gap: 5px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+.ow-shell nav button {
+  color: var(--muted);
+}
+.ow-shell nav button[aria-pressed="true"] {
+  background: var(--tint);
+  color: var(--primary);
+}
+.ow-record[open] {
+  background: var(--hover);
+}
+.ow-record[open] summary > svg {
+  transform: rotate(180deg);
+}
+.ow-record summary::-webkit-details-marker {
+  display: none;
+}
+@media (max-width: 750px) {
+  .ow-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+    margin-bottom: 18px;
+  }
+  .ow-metrics article {
+    padding: 14px;
+  }
+  .ow-metrics span {
+    font-size: 13px;
+    gap: 6px;
+  }
+  .ow-tools {
+    padding: 16px;
+    gap: 12px;
+  }
+  .ow-tools form {
+    width: 100%;
+  }
+  .ow-shell .ow-row {
+    grid-template-columns: 32px 1fr 16px;
+    gap: 5px 12px;
+    padding: 14px;
+  }
+  .ow-symbol {
+    height: 34px;
+    border-radius: 11px;
+  }
+  .ow-info {
+    grid-column: 2;
+    grid-row: 2;
+    text-align: left;
+    font-size: 13px;
+  }
+  .ow-row > svg {
+    grid-column: 3;
+    grid-row: 1/3;
+  }
+  .ow-top {
+    gap: 5px;
+  }
+  .ow-top strong {
+    font-size: 17px;
+    gap: 6px;
+  }
+  .ow-top span {
+    display: none;
+  }
+  .ow-top button,
+  .ow-shell nav button {
+    font-size: 13px;
+    padding: 6px 9px;
+  }
+  .ow-sub {
+    margin-top: 18px;
+  }
+  .ow-about {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .ow-about img {
+    margin-top: 16px;
+  }
+  .ow-shell dl {
+    gap: 14px;
+    padding: 16px;
+  }
+}
+@media print {
+  .ow-shell {
+    display: none !important;
+  }
+}

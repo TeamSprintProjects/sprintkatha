@@ -33,7 +33,13 @@ function proceed(result) {
   history.replaceState(
     null,
     "",
-    result.linked ? "#settings" : result.created ? "#setup" : "#home",
+    result.owner
+      ? "#owner"
+      : result.linked
+        ? "#settings"
+        : result.created
+          ? "#setup"
+          : "#home",
   );
   location.reload();
 }
@@ -74,6 +80,10 @@ export async function activate(screen, query) {
     if (screen === "login") {
       const current = await load();
       if (!box.isConnected) return;
+      if (current.owner) {
+        location.replace("#owner");
+        return;
+      }
       if (current.user) {
         $(".signin").innerHTML =
           '<h1>Welcome back</h1><p class="subtitle">' +
@@ -88,6 +98,8 @@ export async function activate(screen, query) {
       "phone",
       "link-phone",
       "firebase-email",
+      "firebase-create",
+      "firebase-reset",
       "firebase-link",
     ];
     const config = accounts.includes(screen)
@@ -97,7 +109,7 @@ export async function activate(screen, query) {
     if (screen === "login") {
       const google = $(".signin .google");
       if (!config.google) google.hidden = true;
-      if (!config.phone) $(".signin .phone").hidden = true;
+
       if (config.firebase) {
         $(".signin a[href='#email']").href = "#firebase-email";
         // Keep the popup in the click event, including on mobile Safari.
@@ -123,6 +135,8 @@ export async function activate(screen, query) {
     }
     if (
       screen === "firebase-email" ||
+      screen === "firebase-create" ||
+      screen === "firebase-reset" ||
       screen === "firebase-link" ||
       (screen === "google" && config.firebase)
     ) {
@@ -148,9 +162,16 @@ export async function activate(screen, query) {
       if (!config.phone) {
         form.hidden = true;
         $(".signin .subtitle").textContent =
-          "SMS is unavailable. Use email or QR sign-in instead.";
+          "This service is currently unavailable. Please sign in with Google or email, or use a QR code.";
+        box.insertAdjacentHTML(
+          "beforebegin",
+          '<div class="methods"><a class="choice phone" href="#login">Back to sign in</a></div>',
+        );
         return;
       }
+      form.hidden = false;
+      $(".signin .subtitle").textContent =
+        "We’ll send a verification code by SMS. Carrier charges may apply.";
       const sdk = config.firebasePhone ? await client(config.firebase) : null;
       let proof;
       form.onsubmit = async (e) => {
@@ -268,8 +289,8 @@ export async function activate(screen, query) {
 export const phoneScreen = (
   link = false,
 ) => `<h1>${link ? "Link mobile number" : "Phone sign-in"}</h1>
-<p class="subtitle">We’ll send a verification code by SMS. Carrier charges may apply.</p>
-<form><label class="phone-label" for="mobile-number">Mobile number</label>
+<p class="subtitle" role="status">Checking availability…</p>
+<form hidden><label class="phone-label" for="mobile-number">Mobile number</label>
 <div class="phone-field"><span>+92</span><input id="mobile-number" type="tel" name="phone" autocomplete="tel-national" inputmode="tel" placeholder="300 1234567" maxlength="18" required></div>
 <button class="choice phone">Send code ${icon("arrow-right", 18)}</button></form>`;
 export const deviceScreen = `<h1>Connect this device</h1>

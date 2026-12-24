@@ -13,7 +13,7 @@ export const firebaseForm = (link = false) => `
 <button class="choice phone" disabled>Sign in</button>
 </form>
 <div class="auth-links"><button class="link" data-mode="create">Create account</button><button class="link" data-mode="reset">Forgot password?</button></div>
-${link ? '<button class="choice google" id="firebase-google" disabled>Link Google</button>' : '<a href="#email" class="back">Use an existing Sprint Katha password</a>'}`;
+${link ? '<button class="choice google" id="firebase-google" disabled>Link Google</button>' : ""}`;
 
 const messages = {
   "auth/invalid-credential": "Check your email and password.",
@@ -51,13 +51,21 @@ export function mountFirebase(sdk, screen, proceed) {
   const google = document.querySelector("#firebase-google");
   const message = document.querySelector("#firebase-message");
   const submit = form?.querySelector("button");
-  const switches = document.querySelectorAll("[data-mode]");
+  const switches = document.querySelectorAll(".signin [data-mode]");
+  const heading = document.querySelector(".signin h1");
   let mode = "sign-in";
   function switchMode(next) {
     mode = next;
     const reset = mode === "reset",
       create = mode === "create";
     box.textContent = "";
+    heading.textContent = reset
+      ? "Reset password"
+      : create
+        ? "Create account"
+        : link
+          ? "Link Firebase"
+          : "Email sign-in";
     form.password.value = "";
     form.password.disabled = reset;
     form.password.autocomplete = create ? "new-password" : "current-password";
@@ -75,9 +83,9 @@ export function mountFirebase(sdk, screen, proceed) {
     switches[0].dataset.mode = create || reset ? "sign-in" : "create";
     switches[1].hidden = reset || create;
     message.textContent = create
-      ? "Use at least 12 characters. Verify your email before signing in."
+      ? "Use at least 12 characters. We’ll send a verification link before you can sign in."
       : reset
-        ? "Enter your email to receive a reset link."
+        ? "Verify ownership of your email with a one-time link. You’ll choose a new password after opening it."
         : link
           ? "Sign in to the Firebase account you want to link."
           : "Use your verified email and password.";
@@ -92,9 +100,37 @@ export function mountFirebase(sdk, screen, proceed) {
     try {
       const result = await operation();
       if (!box.isConnected) return;
-      if (result.message) {
-        switchMode("sign-in");
-        message.textContent = result.message;
+      if (result.sent) {
+        const reset = result.sent === "reset";
+        form.password.value = "";
+        form.hidden = true;
+        switches[0].parentElement.hidden = true;
+        if (google) google.hidden = true;
+        heading.textContent = reset ? "Check your inbox" : "Verify your email";
+        message.textContent = reset
+          ? "If this address has an account, open the one-time link we sent to " +
+            form.email.value.trim() +
+            " and set a new password. Then return here to sign in."
+          : "Open the verification link sent to " +
+            form.email.value.trim() +
+            ". After confirmation, come back here and sign in.";
+        const panel = document.createElement("div");
+        panel.className = "methods";
+        panel.innerHTML =
+          '<button class="choice phone">Back to sign in</button><p class="subtitle"></p>';
+        panel.querySelector("p").textContent = reset
+          ? "Check spam if the message is missing. After signing in, use Settings → Sign-in & devices to sign out other devices."
+          : "Check your spam folder. To request another link, sign in again with the same email and password.";
+        panel.querySelector("button").onclick = () => {
+          panel.remove();
+          form.hidden = false;
+          switches[0].parentElement.hidden = false;
+          if (google) google.hidden = false;
+          switchMode("sign-in");
+          form.password.focus();
+        };
+        message.after(panel);
+        heading.focus();
         return;
       }
       proceed(await request("firebase", { token: result.token, link }));
@@ -106,7 +142,13 @@ export function mountFirebase(sdk, screen, proceed) {
   }
   if (google) google.onclick = () => run(() => sdk.googleLogin());
   if (form) {
-    switchMode(mode);
+    switchMode(
+      screen === "firebase-create"
+        ? "create"
+        : screen === "firebase-reset"
+          ? "reset"
+          : mode,
+    );
     for (const btn of switches)
       btn.onclick = () => switchMode(btn.dataset.mode);
     form.onsubmit = (event) => {

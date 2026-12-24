@@ -16,8 +16,8 @@ Open http://localhost:3000/. The Node server initializes `.data/counter.sqlite` 
 
 ## First use
 
-1. If Firebase is enabled, use Google or **Email & password → Create account** and verify your email before signing in. For original Sprint Katha accounts use **Use an existing Sprint Katha password**. Without Firebase, choose **Email & password → Create account**. Enter an email, password, owner, shop name and opening cash. The new shop starts with empty books.
-2. For original Sprint Katha passwords, store the private recovery code in a password manager. **Forgot password?** takes this code and your email. Changing or resetting a password signs out other devices and replaces the code. These original passwords use the email as a login identifier and a private code for recovery. Firebase passwords use email verification and a reset link. Losing both the password and recovery code prevents self-service recovery.
+1. With Firebase enabled, use **Continue with Google** or **Email & password → Create account**. Open the verification link in your inbox, then return and sign in. Signing in before verification requests another link. To recover a password, use **Forgot password?**, open the one-time link and set a new password in Firebase.
+2. Installations without Firebase can use a local password and a private recovery code. Keep this code in a password manager. Before enabling Firebase on an older installation, plan a migration for any original password accounts. Configuring Firebase disables the original password endpoints.
 3. Use the circular customer shortcut to open a khata. Add credit or receive cash. Supplier payments decrease cash. Open a party to edit contact details, review a running statement, or prepare a customer reminder. WhatsApp opens a draft for you to review and send.
 4. Add products in **Inventory**. Set quantity to add to zero when changing just the price. In **New bill**, walk-in sales are paid in cash. For a named customer, enter the cash paid now. Zero gives full credit. The unpaid portion increases the customer balance. The sale, stock deduction and cash update commit together.
 5. Open **Recent bills** on Home or select **Bills** to find a receipt by bill number, customer or product. Filter by cash, credit, split payment or reversal. Reversed bills stay in the history and are excluded from sales totals. Open a transaction to print it or save it as a PDF. To correct a mistake, select **Reverse entry**, enter the reason and confirm. The original remains visible. An offset is posted today and sold quantities return to stock. Reverse related payments first if the credit reversal would make a balance negative.
@@ -25,7 +25,7 @@ Open http://localhost:3000/. The Node server initializes `.data/counter.sqlite` 
 
 ## Firebase setup for Cloudflare Pages
 
-Firebase identifies the person signing in. D1 stores their business data, linked identity and Sprint Katha session. A new Firebase email must be verified before the first sign-in. The server verifies the signed ID token against Google's public keys, checks the project and provider, and accepts a recent sign-in once. Firebase session data stays in memory during the exchange. Sign out other Sprint Katha sessions from **Settings → Sign-in & devices**. A Firebase password change alone does not end existing Sprint Katha sessions.
+Firebase identifies the person signing in. D1 stores their business data, linked identity and Sprint Katha session. A new Firebase email must be verified before the first sign-in. The server verifies the signed ID token against Google's public keys, checks the project and provider, and accepts a recent sign-in once. Firebase session data stays in memory during the exchange. Sign out other Sprint Katha sessions from **Settings → Sign-in & devices**. A Firebase reset happens outside Sprint Katha. At the next password sign-in, the server uses the Firebase password change or revocation time, when available, to end older sessions. Use **Sign out other devices** if you suspect a compromise.
 
 1. Open the [Firebase console](https://console.firebase.google.com/) and select the existing Sprint Katha project. Confirm the **Project ID** under **Project settings → General**. Keep the existing billing plan.
 2. Under **Authentication → Sign-in method**, enable **Google**, select a project support email and save. Enable **Email/Password** and save. Under **Authentication → Settings → Authorized domains**, add `kathasprint.pages.dev` without a protocol, path or port. Leave all existing domains in place.
@@ -39,7 +39,13 @@ Firebase identifies the person signing in. D1 stores their business data, linked
 5. Save and redeploy the latest production commit under **Deployments**. Test **Continue with Google**, email signup, the verification link, signing in again and **Forgot password?**. Use a test account before entering business data. If you already have a Sprint Katha account, sign in with its original method and use **Settings → Sign-in & devices → Link Google or email**. An email match alone never connects business records. Use one Firebase identity per owner.
 6. Leave `FIREBASE_PHONE_ENABLED` unset or `false` for free operation. [Firebase requires Blaze for real SMS](https://firebase.google.com/docs/auth/limits). For testing only, use an isolated development project with fictional test numbers under **Authentication → Sign-in method → Phone → Phone numbers for testing**, authorize the development host and set `FIREBASE_PHONE_ENABLED=true` only there. Use a separate development database. Never add test numbers or codes to production. Real SMS requires enabling Phone, allowing Pakistan in the SMS region policy and accepting billing, in addition to the variable.
 
-For local development, set these same variables in the untracked `.env` file and restart the server. The Firebase SDK is bundled during `npm run build`. The sign-in screen only offers configured providers.
+For local development, set these same variables in the untracked `.env` file and restart the server. The Firebase SDK is bundled during `npm run build`. When SMS is disabled, the phone option explains that the service is unavailable and sends no request for an SMS.
+
+## Service owner access
+
+Apply [the owner migration](migrations/0003_owner.sql) before enabling this feature. In the **Production** environment only, set the encrypted secret `OWNER_GOOGLE_EMAIL` to a dedicated Google account with two-step verification and redeploy. Leave it unset in previews. Keep this account separate from ordinary businesses. Removing the secret and redeploying disables dashboard access on the new deployment.
+
+From a signed-out browser, choose **Continue with Google**. The server requires a fresh, verified Google identity and checks the linked provider record with Firebase. Only the designated account opens the read-only dashboard. The session expires after 15 minutes, cannot be transferred by QR and cannot modify a business. The service owner can search saved accounts and inspect their businesses. Page requests and individual ID reveals are logged in `owner_activity`. The dashboard excludes credentials and guest books. Restrict D1 access to authorized staff and review the logs regularly.
 
 ## Original Google and Twilio providers
 
@@ -86,17 +92,18 @@ Open the same site on the new device and select **QR sign-in**. On your signed-i
 
 Use a separate D1 database for preview deployments. Keep production data out of pull request previews.
 
-1. In Cloudflare, create the database and apply [the base schema](migrations/0001_counter.sql) and then [access and profiles](migrations/0002_access.sql) in the D1 console. Alternatively, with an authenticated Wrangler CLI, run the following commands for a database named `sprint-katha`.
+1. In Cloudflare, create the database and apply [the base schema](migrations/0001_counter.sql), [access and profiles](migrations/0002_access.sql) and [owner sessions and audit logs](migrations/0003_owner.sql) in the D1 console. Alternatively, with an authenticated Wrangler CLI, run the following commands for a database named `sprint-katha`.
 
    ```sh
    npx wrangler@4 d1 create sprint-katha
    npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0001_counter.sql
    npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0002_access.sql
+   npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0003_owner.sql
    ```
 
 2. Connect the repository to Pages with the project root at the repository root, production branch `main`, framework preset **None**, build command `npm run build` and output directory `public` and production variable `NODE_VERSION=24`. Pages compiles `functions/api/[[path]].js` separately. Use a recent compatibility date (tested with 2026-01-01).
 3. In Pages settings, bind the D1 database as **DB** for each environment. Set the provider secrets above and redeploy. Use HTTPS. A missing binding returns HTTP 503 on `/api/state`. A signed-out request with the binding present returns `{"user":null}`.
-4. Test signup, sign-in from another browser, a split sale, a reversal, export and restore before entering live data. Check your Workers CPU and D1 limits against expected traffic and book sizes. Authentication uses PBKDF2-SHA-256 with 600,000 iterations. The app loads one business’s entire ledger when it changes, so benchmark large books before deployment.
+4. Test signup, sign-in from another browser, a split sale, a reversal, export and restore before entering live data. Check your Workers CPU and D1 limits against expected traffic and book sizes. Local passwords on installations without Firebase use PBKDF2-SHA-256 with 600,000 iterations. The app loads one business’s entire ledger when it changes, so benchmark large books before deployment.
 
 ## Implementation
 

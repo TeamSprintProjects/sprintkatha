@@ -83,5 +83,86 @@ export async function firebaseIdentity(env, token) {
     throw invalid;
   if (claims.email_verified !== true)
     throw new Problem(403, "Verify your email before signing in.");
-  return { subject, label: email.toLowerCase() };
+  const label = email.toLowerCase();
+  if (label === env.OWNER_GOOGLE_EMAIL?.trim().toLowerCase()) {
+    return {
+      subject,
+      label,
+      ownerSubject: await confirmOwner(env, token, claims),
+    };
+  }
+  if (firebase.sign_in_provider === "password") {
+    const account = await lookupAccount(config, token, claims, invalid);
+    const since = Math.max(
+      Number(account.validSince || 0) * 1000,
+      Number(account.passwordUpdatedAt || 0),
+    );
+    if (!Number.isFinite(since) || since < 0 || since > Date.now() + 5000)
+      throw invalid;
+    return { subject, label, validAfter: Math.trunc(since) };
+  }
+  return { subject, label };
+}
+
+// An email on its own never grants access. Check the specific Google account
+// behind this fresh Firebase login against the live Firebase provider record.
+async function confirmOwner(env, token, claims) {
+  const config = firebaseConfig(env);
+  const expected = env.OWNER_GOOGLE_EMAIL?.trim().toLowerCase();
+  const google = claims.firebase?.identities?.["google.com"];
+  const denied = new Problem(403, "Please sign in again with Google.");
+  if (
+    !expected ||
+    !config ||
+    claims.email?.toLowerCase() !== expected ||
+    claims.firebase?.sign_in_provider !== "google.com" ||
+    !Array.isArray(google) ||
+    google.length !== 1 ||
+    !google[0] ||
+    Date.now() / 1000 - claims.auth_time > 120
+  )
+    throw denied;
+  const account = await lookupAccount(config, token, claims, denied);
+  const provider = account.providerUserInfo?.find(
+    (p) => p.providerId === "google.com",
+  );
+  if (
+    !provider ||
+    provider.rawId !== google[0] ||
+    provider.email?.toLowerCase() !== expected
+  )
+    throw denied;
+  return google[0];
+}
+
+async function lookupAccount(config, token, claims, denied) {
+  let account;
+  try {
+    const response = await fetch(
+      "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=" +
+        encodeURIComponent(config.apiKey),
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ idToken: token }),
+        redirect: "error",
+        signal: AbortSignal.timeout(8000),
+      },
+    );
+    if (!response.ok) throw denied;
+    account = (await response.json()).users?.[0];
+  } catch (e) {
+    if (e instanceof Problem) throw e;
+    throw new Problem(503, "Could not confirm the account. Please try again.");
+  }
+  if (
+    !account ||
+    account.disabled ||
+    account.localId !== claims.sub ||
+    account.emailVerified !== true ||
+    account.email?.toLowerCase() !== claims.email.toLowerCase() ||
+    (account.validSince && Number(account.validSince) > claims.auth_time)
+  )
+    throw denied;
+  return account;
 }

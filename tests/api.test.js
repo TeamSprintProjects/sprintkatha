@@ -405,6 +405,15 @@ test("Firebase exchanges verified project tokens once and preserves existing own
   const { publicKey, privateKey } = await generateKeyPair("RS256");
   const jwk = await exportJWK(publicKey);
   t.mock.method(globalThis, "fetch", async (url) => {
+    if (
+      String(url) ===
+      "https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=test"
+    )
+      return Response.json({
+        users: [
+          { localId: "user-b", emailVerified: true, email: config.email },
+        ],
+      });
     assert.equal(
       String(url),
       "https://www.googleapis.com/service_accounts/v1/jwk/securetoken@system.gserviceaccount.com",
@@ -421,7 +430,10 @@ test("Firebase exchanges verified project tokens once and preserves existing own
       neverExpose: "unrelated",
     }),
   };
-  const { call } = fixture(t, env);
+  const settings = {};
+  const { call } = fixture(t, settings);
+  const owner = await call("signup", config);
+  Object.assign(settings, env);
   const info = (await call("providers", {})).body;
   assert.equal(info.google, true);
   assert.equal(info.phone, false);
@@ -465,7 +477,6 @@ test("Firebase exchanges verified project tokens once and preserves existing own
   assert.equal(google.status, 200);
   assert.equal(google.body.created, true);
   assert.equal((await call("firebase", { token: googleToken })).status, 401);
-  const owner = await call("signup", config);
   const claims = {
     sub: "user-b",
     email: config.email,
@@ -479,8 +490,9 @@ test("Firebase exchanges verified project tokens once and preserves existing own
     (await call("state", null, again.cookie)).body.shop.id,
     owner.body.shop.id,
   );
-  assert.equal((await call("login", credentials)).status, 200);
-  env.FIREBASE_PHONE_ENABLED = "true";
+  for (const path of ["login", "signup", "password", "reset"])
+    assert.equal((await call(path, config)).status, 403);
+  settings.FIREBASE_PHONE_ENABLED = "true";
   const phone = await exchange({
     sub: "test-mobile",
     firebase: { sign_in_provider: "phone" },

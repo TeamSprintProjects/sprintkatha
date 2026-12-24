@@ -29,6 +29,8 @@ ${guest}
 const screens = {
   login: choices,
   "firebase-email": firebaseForm(),
+  "firebase-create": firebaseForm(),
+  "firebase-reset": firebaseForm(),
   "firebase-link": firebaseForm(true),
   google:
     '<h1>Google sign-in</h1><p class="subtitle">Connecting to Google…</p>',
@@ -104,6 +106,11 @@ const info = {
         "monitor",
         "What stays on this device",
         "Camera frames, ID images and receipt photos are processed on this device. Only fields you choose to save enter your business records. Guest records stay in browser storage. Signed-in business records, including saved contact and ID details, are stored on the server.",
+      ],
+      [
+        "users",
+        "Who can view your business records",
+        "The Sprint Katha service owner can use a private, read-only dashboard to view all accounts and businesses saved on our servers for support, service administration and security. This includes account emails, linked sign-in details, shop profiles, customer and supplier contacts, saved national ID numbers, staff and attendance, payments, stock, bills and transaction history. We log access to account and business pages, including when the owner reveals a full national ID number. The dashboard does not show passwords, recovery codes, sign-in tokens or local guest books.",
       ],
       [
         "smartphone",
@@ -194,12 +201,14 @@ function aboutTeam(backTo) {
    <div class="info-links"><a href="#guide">How it works</a><div>${policyLinks}</div></div>
   </main></div>`;
 }
-let currentPage;
+let currentPage, closeOwner;
 async function display() {
   const id = location.hash.slice(1);
   const previousPage = currentPage;
   currentPage = id;
   leaveAccess();
+  closeOwner?.();
+  closeOwner = undefined;
   const dashboard =
     menu.some(([name]) => name === id) ||
     id === "email" ||
@@ -217,6 +226,13 @@ async function display() {
   }
   document.querySelector("#modal").close();
   document.querySelector("#toast").textContent = "";
+  if (id === "owner") {
+    welcome.replaceChildren();
+    const { mountOwner } = await import("./owner.js");
+    if (currentPage !== id) return;
+    closeOwner = mountOwner(welcome);
+    return;
+  }
   if (id === "setup" || id === "card") {
     await mountSetup(welcome, brand);
     if (location.hash.slice(1) !== id) return;

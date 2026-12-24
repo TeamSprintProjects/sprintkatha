@@ -84,14 +84,14 @@ function twilio(env, endpoint, fields) {
 
 // Only verified provider identities can reach this point. A legacy email
 // login is never automatically linked on the basis of a matching address.
-async function identity(ctx, provider, subject, label, issuer) {
+async function identity(ctx, provider, subject, label, issuer, validAfter) {
   const { db, sql, user, hash, issue } = ctx;
   requireValue(
     typeof subject === "string" && subject.length > 0 && subject.length <= 255,
     "Missing verified identity.",
   );
   const existing = await sql(
-    `SELECT o.* FROM identities i JOIN owners o ON i.owner_id=o.id
+    `SELECT o.id,o.generation FROM identities i JOIN owners o ON i.owner_id=o.id
     WHERE i.provider=? AND i.subject=?`,
     provider,
     subject,
@@ -115,7 +115,7 @@ async function identity(ctx, provider, subject, label, issuer) {
     return { linked: true };
   }
   requireValue(!user, "Sign out before switching accounts.", 409);
-  if (existing) return issue(existing);
+  if (existing) return issue(existing, [], false, validAfter);
   const email =
     provider === "phone" || (provider === "firebase" && !label.includes("@"))
       ? label + "@phone.sprint.invalid"
@@ -278,7 +278,10 @@ export async function access(ctx) {
   if (data.link) requireValue(user, "Sign in first.", 401);
   if (action === "firebase") {
     await throttle("firebase:" + ctx.ip, 30, 60);
-    const { subject, label } = await firebaseIdentity(env, data.token);
+    const { subject, label, ownerSubject, validAfter } = await firebaseIdentity(
+      env,
+      data.token,
+    );
     // Exchange a recently issued ID token only once, including for linking.
     const key = await digest(data.token);
     await sql(
@@ -291,7 +294,11 @@ export async function access(ctx) {
       now + 360000,
     ).first();
     requireValue(used, "Please sign in again.", 401);
-    return identity(ctx, "firebase", subject, label, issuer);
+    if (ownerSubject) {
+      requireValue(!user && !data.link, "Sign out before using Google.", 403);
+      return ctx.issueOwner(ownerSubject);
+    }
+    return identity(ctx, "firebase", subject, label, issuer, validAfter);
   }
   if (action === "google-start" || action === "google-finish") {
     requireValue(

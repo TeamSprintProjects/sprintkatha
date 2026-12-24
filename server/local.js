@@ -10,7 +10,7 @@ export function openStore(file = ":memory:") {
   db.exec(
     "PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;",
   );
-  for (const file of ["0001_counter", "0002_access"])
+  for (const file of ["0001_counter", "0002_access", "0003_owner"])
     db.exec(
       readFileSync(
         new URL(`../migrations/${file}.sql`, import.meta.url),
