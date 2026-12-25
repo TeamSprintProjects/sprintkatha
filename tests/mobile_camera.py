@@ -60,6 +60,29 @@ def run(browser, profile):
     def tap(action):
         page.locator(f'[data-action="{action}"]:visible').first.tap()
 
+    # A live track with no frames and an unresolved play() must never leave
+    # the user waiting forever. Track attempts and prevent any actual playback.
+    page.evaluate("""() => {
+        const proto = HTMLVideoElement.prototype;
+        window.stalledTracks = [];
+        Object.defineProperty(proto, 'srcObject', {configurable:true, set(stream) {
+            if (stream) stalledTracks.push(stream.getVideoTracks()[0]);
+        }});
+        proto.play = () => new Promise(() => {});
+    }""")
+    tap("scan")
+    page.locator("#retry").wait_for(timeout=18000)
+    assert page.locator("#upload").is_enabled()
+    assert page.evaluate("stalledTracks.map(t=>t.readyState)") == ["ended","ended"]
+    page.locator("#retry").tap()
+    page.wait_for_function("stalledTracks.length === 3")
+    page.locator("#stop").tap()
+    assert page.evaluate("testTrack.readyState") == "ended"
+    page.evaluate("""() => {
+        delete HTMLVideoElement.prototype.srcObject;
+        delete HTMLVideoElement.prototype.play;
+    }""")
+
     def scan(route, card=False):
         page.evaluate("v => { window.showCard = v }", card)
         tap("scan")
@@ -74,6 +97,7 @@ def run(browser, profile):
         return page.locator("#modal form").evaluate("f=>Object.fromEntries(new FormData(f))")
 
     person = scan("customer", card=True)
+    assert page.evaluate("stalledTracks.length") == 3
     assert person["name"] == "Amna Khan" and person["cnic"] == "35201-1234567-8", person
     assert person["phone"] == "+923001234567" and person["address"] == "Park Road, Lahore", person
     tap("close")

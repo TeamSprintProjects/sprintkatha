@@ -501,7 +501,28 @@ export function camera({
     controls(busy);
     if (!busy) say(message);
   }
-  async function start(deviceId) {
+  // A granted stream can be live while WebKit never delivers an image or
+  // settles play(). Bound the wait only after the permission prompt closes.
+  function firstFrame(token) {
+    return new Promise((resolve, reject) => {
+      const deadline = performance.now() + 5000;
+      const poll = setInterval(() => {
+        if (
+          token !== lensId ||
+          (live() && !video.paused) ||
+          performance.now() >= deadline
+        ) {
+          clearInterval(poll);
+          resolve();
+        }
+      }, 100);
+      video.play().catch((error) => {
+        clearInterval(poll);
+        reject(error);
+      });
+    });
+  }
+  async function start(deviceId, retryOnce = true) {
     interrupt();
     release();
     const token = lensId;
@@ -537,8 +558,22 @@ export function camera({
       };
       video.srcObject = stream;
       video.muted = true;
-      await video.play();
+      await firstFrame(token);
       if (token !== lensId) return;
+      if (!live() || video.paused) {
+        if (
+          retryOnce &&
+          track.readyState === "live" &&
+          !document.hidden &&
+          !busy &&
+          !picking &&
+          !details.open
+        ) {
+          say("Retrying camera…");
+          return start(deviceId, false);
+        }
+        return unavailable("Camera disconnected. Retry or choose a photo.");
+      }
       $(".lens").hidden = false;
       controls(busy);
       resetFrame();

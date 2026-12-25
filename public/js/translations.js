@@ -2,6 +2,7 @@ import { toolLabels } from "./tool-labels.js";
 // English interface copy → Urdu, Pakistani Pashto.
 export const labels = {
   ...toolLabels,
+  "Retrying camera…": ["کیمرا دوبارہ شروع ہو رہا ہے…", "کامره بیا پیلېږي…"],
   "Custom invoice": ["حسب ضرورت انوائس", "د خوښې بل"],
   "Custom invoices": ["حسب ضرورت انوائسز", "د خوښې بلونه"],
   "Invoice style": ["انوائس کا انداز", "د بل بڼه"],
