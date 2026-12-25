@@ -16,6 +16,7 @@ export function openStore(file = ":memory:") {
     "0003_owner",
     "0004_sync",
     "0005_team",
+    "0006_business_selection",
   ])
     db.exec(
       readFileSync(

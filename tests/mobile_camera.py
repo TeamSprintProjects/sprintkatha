@@ -1,6 +1,7 @@
 """Optional Playwright smoke test. Start the local app first. No real IDs or accounts."""
 
 import os
+from uuid import uuid4
 from playwright.sync_api import sync_playwright
 
 
@@ -50,7 +51,10 @@ def run(browser, profile):
     errors = []
     page.on("pageerror", lambda error: errors.append(str(error)))
     port = int(os.getenv("PORT", "3000"))
-    page.goto(f"http://127.0.0.1:{port}/#home")
+    base=f"http://127.0.0.1:{port}"
+    r=page.request.post(base+"/api/signup",data=dict(name="Camera",owner="Owner",amount="0",email=str(uuid4())+"@example.org",password="local-test-password"),headers={"Origin":base})
+    assert r.ok
+    page.goto(base+"/#home")
     page.evaluate(CAMERA)
 
     def tap(action):

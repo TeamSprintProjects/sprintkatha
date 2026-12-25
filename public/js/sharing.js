@@ -73,7 +73,7 @@ export async function shareDesk(
       modal.querySelector("input").select();
       await qr(modal.querySelector("canvas"), url);
     },
-    "Anyone with the link can see the customer’s name, past and new ledger entries and invoices, and acknowledge or dispute the balance. This replaces any previous link and response for this customer.",
+    "Signed-in users with the link can see the customer’s name, past and new ledger entries and invoices, and acknowledge or dispute the balance. This replaces any previous link and response for this customer.",
   );
 }
 
@@ -138,7 +138,7 @@ export async function catalogDesk(
       modal.querySelector("input").select();
       await qr(modal.querySelector("canvas"), url);
     },
-    "Anyone with this link can see this phone number, business name, and the names, brands, units, sizes and retail prices of in-stock items. Customers can draft a WhatsApp order for you to review. Creating a link replaces the previous one.",
+    "Signed-in users with this link can see this phone number, business name, and the names, brands, units, sizes and retail prices of in-stock items. Customers can draft a WhatsApp order for you to review. Creating a link replaces the previous one.",
     info,
   );
 }

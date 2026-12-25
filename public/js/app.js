@@ -1,3 +1,4 @@
+import { hasGuestBooks, linkGuest } from "./link-guest.js";
 import { teamDesk } from "./team.js";
 import { qr } from "./access.js";
 import { desk, prefKey } from "./desk.js";
@@ -49,13 +50,11 @@ import { tools, scanButton } from "./scan-tools.js";
 import { DAY, dayKey, history, summary, toPaisa } from "./ledger.js";
 import {
   connected,
-  guest,
-  guestKey,
+  switchShop,
   load,
   loadPreferred,
   preference,
   request,
-  saveGuest,
 } from "./session.js";
 import { restore, reversedNumbers } from "./commands.js";
 import {
@@ -188,22 +187,23 @@ function signOut(reason) {
   refreshAfterClose = false;
   modal.close();
   modal.innerHTML = "";
-  state = guest();
+  state = db = stats = series = null;
+  document.querySelector("#print-sheet")?.remove();
   cart = {};
   billAccount = "";
   setSyncIssue(null);
   root.replaceChildren();
-  location.hash = "login";
   if (reason) message(reason);
+  window.history.replaceState(null, "", "/#login");
+  location.reload();
 }
 async function update(action, data, notice = "", destination = "") {
   if (busy) return;
   sequence++;
   lock(true);
   try {
-    if (!state.user) {
-      state = saveGuest(state, action, data);
-    } else if (action === "hide") {
+    if (!state?.user) return signOut();
+    if (action === "hide") {
       state.hidden = !state.hidden;
       preference("hidden." + state.user.id, state.hidden);
     } else if (action === "seen") {
@@ -212,7 +212,7 @@ async function update(action, data, notice = "", destination = "") {
     } else {
       const result =
         action === "switch"
-          ? await load(state.businesses[data.index].id)
+          ? await switchShop(state.user, state.businesses[data.index].id)
           : await queue.submit(
               {
                 user: state.user.id,
@@ -378,37 +378,40 @@ async function sync() {
     }
   }
 }
-async function start() {
+let starting = false;
+export async function start() {
+  if (state || starting || root.hidden) return;
+  starting = true;
   root.replaceChildren();
   let result;
   try {
     result = await loadPreferred();
+    if (root.hidden) return;
     if (result.owner) {
       location.replace("#owner");
       return;
     }
-    state = result.user ? connected(result) : guest();
+    if (!result.user) {
+      location.replace("#login");
+      return;
+    }
+    state = connected(result);
   } catch (e) {
     root.innerHTML =
       '<section class="card unavailable"><h2>Sprint Katha</h2><p class="notice">' +
       esc(tr(e.message)) +
       "</p>" +
       btn("retry", "Retry", "primary") +
-      btn("guest", "Open browser records", "secondary") +
+      '<a class="link" href="#login">' +
+      tr("Back to sign in") +
+      "</a>" +
       "</section>";
     return;
+  } finally {
+    starting = false;
   }
   refresh();
 }
-window.addEventListener("storage", (e) => {
-  if (!state || busy) return;
-  if (!state.user && e.key === guestKey) {
-    modal.close();
-    state = guest();
-    render();
-    message("Updated from another tab");
-  }
-});
 if (channel)
   channel.onmessage = (e) => {
     if (e.data === "session") location.reload();
@@ -1047,6 +1050,7 @@ function otherPage(view) {
         ? pair("Signed in as", esc(state.user.email)) +
             '<div class="inline">' +
             btn("devices", "Sign-in & devices", "secondary") +
+            btn("link-guest", "Link guest records", "secondary") +
             btn("logout", "Sign out", "secondary") +
             "</div>"
         : '<p class="notice">' +
@@ -1112,7 +1116,7 @@ function clock() {
 }
 let renderedDay;
 function render() {
-  if (root.hidden) return;
+  if (root.hidden || !state?.user) return;
   protect(state);
   const view = selectedTool(location.hash);
   page = location.hash.startsWith("#tools/")
@@ -1122,7 +1126,12 @@ function render() {
   renderedDay = dayKey(Date.now());
   const content =
     page === "home"
-      ? dashboard()
+      ? (hasGuestBooks(state.user.id)
+          ? '<div class="guest-banner">' +
+            icon("download", 20) +
+            btn("link-guest", "Link guest records", "link") +
+            "</div>"
+          : "") + dashboard()
       : ["customers", "suppliers", "cash", "bills", "inventory"].includes(page)
         ? listPage() + relatedTools(page)
         : otherPage(view) + relatedTools(page);
@@ -1162,11 +1171,9 @@ function refresh() {
   render();
   if (!root.hidden) {
     const action = location.hash.slice(1);
-    if (action === "email" || action.startsWith("approve/")) {
+    if (action.startsWith("approve/")) {
       window.history.replaceState(null, "", "#home");
-      if (action === "email") {
-        if (!state.user) accountForm("login");
-      } else scanTools().approve(action.slice(8));
+      scanTools().approve(action.slice(8));
     }
   }
   window.scrollTo(0, 0);
@@ -3213,6 +3220,11 @@ async function route(action) {
         error("Select the code and copy it manually.");
       }
       return;
+    case "link-guest":
+      if (state.hidden) return error(tr("Show balances to continue."));
+      if (queue.pendingCount())
+        return error(tr("Review your pending change first."));
+      return linkGuest({ state, db, modal, show, field, error, channel });
     case "logout":
       lock(true);
       try {
@@ -3306,10 +3318,7 @@ document.addEventListener("click", (e) => {
     return sync();
   }
   if (button?.dataset.action === "retry") return start();
-  if (button?.dataset.action === "guest") {
-    state = guest();
-    return render();
-  }
+
   if (button && state)
     return route(button.dataset.action).catch((e) => error(e.message));
   if (e.target === modal) {
@@ -3357,4 +3366,3 @@ modal.addEventListener("close", () => {
 modal.addEventListener("cancel", (e) => {
   if (busy) e.preventDefault();
 });
-start();

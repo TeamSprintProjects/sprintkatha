@@ -67,7 +67,31 @@ export function insertShop(sql, uid, id, shop) {
   return statements;
 }
 
+export function rememberShop(sql, owner, shop) {
+  return sql(
+    `INSERT INTO business_selection(owner_id,shop)
+ SELECT owner_id,id FROM shops WHERE owner_id=? AND id=?
+ ON CONFLICT(owner_id) DO UPDATE SET shop=excluded.shop RETURNING shop`,
+    owner,
+    shop,
+  );
+}
+
 export async function snapshot(db, sql, user, id, revision) {
+  // A new device has no local preference. Prefer a real book over a
+  // placeholder from initial setup. Never change another tab's open shop.
+  if (!id) {
+    const preferred = await sql(
+      `SELECT s.id FROM shops s
+      LEFT JOIN business_selection a ON a.owner_id=s.owner_id
+      WHERE s.owner_id=?
+      ORDER BY (a.shop=s.id) DESC, (s.name<>'' OR s.revision>0 OR s.opening<>0) DESC,
+      (SELECT max(recorded) FROM command_receipts WHERE shop=s.id) DESC, s.rowid LIMIT 1`,
+      user.id,
+    ).first();
+    if (!preferred) throw new Problem(404, "Business not found.");
+    id = preferred.id;
+  }
   const list = sql(
     "SELECT id,name,owner,opening,revision FROM shops WHERE owner_id=? ORDER BY rowid",
     user.id,
@@ -155,7 +179,22 @@ export async function execute(
       owner: shop.owner,
     });
     await db.batch([
+      // Check the source business and session again in the transaction.
+      // A concurrent sign-out or edit fails fresh_revision and rolls back.
+      sql(
+        `UPDATE shops SET revision=CASE WHEN revision=? AND EXISTS(
+          SELECT 1 FROM sessions s JOIN owners o ON o.id=s.owner_id
+          WHERE s.token=? AND o.id=? AND s.generation=o.generation AND s.expires>?
+        ) THEN revision ELSE -1 END WHERE id=? AND owner_id=?`,
+        revision,
+        sessionHash,
+        user.id,
+        Date.now(),
+        input.shop,
+        user.id,
+      ),
       ...insertShop(sql, user.id, id, shop),
+      rememberShop(sql, user.id, id),
       ...log.statements(sql, id, 0),
       record(
         id,

@@ -2,7 +2,7 @@
 import os
 from zipfile import ZipFile
 from uuid import uuid4
-from playwright.sync_api import sync_playwright
+from playwright.sync_api import sync_playwright, expect
 
 origin="http://127.0.0.1:"+str(int(os.getenv("PORT","3000")))
 
@@ -130,6 +130,8 @@ def workflow(browser,profile):
         owner.fill('#modal [name=position]',"0")
         owner.fill('#modal [name=q]',"sale")
         owner.locator('.team-desk form button[type=submit]').click()
+        # Wait for the filtered request to replace the initial history list.
+        expect(owner.locator(".team-desk details")).to_have_count(1)
         owner.locator('.team-desk details summary').filter(has_text="sale · Stock").first.wait_for()
         assert "cashier" in owner.locator('.team-desk details').first.text_content().lower()
         assert not errors,errors

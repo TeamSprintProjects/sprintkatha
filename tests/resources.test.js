@@ -272,13 +272,14 @@ test("Shop-scoped OCR edits, quote snapshots, order receipt, returns, balances a
     (await call("draft-key", { shop })).data.material;
   assert.notEqual(await material(shop), await material(created.shop));
 });
-test("Guest preview cannot create accounts or use an authenticated write", async (t) => {
+test("Locked preview cannot create accounts or use an authenticated write", async (t) => {
   const { sql, uid } = await fixture(t);
   for (const endpoint of [
     "signup",
     "command",
     "v1/commands",
     "v1/draft-key",
+    "v1/select-shop",
     "pair-start",
   ]) {
     const req = new Request(origin + "/api/" + endpoint, {

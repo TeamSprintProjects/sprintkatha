@@ -1,3 +1,4 @@
+import { hasGuestBooks } from "./link-guest.js";
 import { tr } from "./language.js";
 import { client, mountFirebase, authMessage } from "./firebase-access.js";
 import { request, load } from "./session.js";
@@ -38,7 +39,7 @@ function proceed(result) {
       ? "#owner"
       : result.linked
         ? "#settings"
-        : result.created
+        : result.created && !hasGuestBooks()
           ? "#setup"
           : "#home",
   );
@@ -57,6 +58,92 @@ export async function callback(query) {
   proceed(
     await request("google-finish", { ...state, code: query.get("code") }),
   );
+}
+
+// Used only on password-only installations. Production Firebase auth
+// never falls back to password verification by the local server.
+function passwordLogin(form, box, fail) {
+  const submit = form.querySelector("button");
+  const [create, reset] = document.querySelectorAll(".signin [data-mode]");
+  const extra = document.createElement("div");
+  submit.before(extra);
+  let action;
+  function field(name, label, attrs) {
+    return (
+      '<label class="phone-label">' +
+      esc(tr(label)) +
+      '<span class="phone-field"><input required name="' +
+      name +
+      '" ' +
+      attrs +
+      "></span></label>"
+    );
+  }
+  function mode(next) {
+    action = next;
+    const login = next === "login",
+      signup = next === "signup";
+    box.textContent = "";
+    form.password.value = "";
+    form.password.minLength = 12;
+    form.password.autocomplete = login ? "current-password" : "new-password";
+    extra.innerHTML = login
+      ? ""
+      : signup
+        ? field("owner", "Your name", 'maxlength="48"') +
+          field("name", "Business name", 'maxlength="48"') +
+          field("amount", "Opening cash (Rs)", 'inputmode="decimal" value="0"')
+        : field("code", "Recovery code", 'maxlength="64" autocomplete="off"');
+    submit.textContent = tr(
+      login ? "Sign in" : signup ? "Create account" : "Reset password",
+    );
+    document.querySelector(".signin h1").textContent = submit.textContent;
+    document.querySelector("#firebase-message").textContent = tr(
+      login
+        ? "Open your businesses on this device."
+        : signup
+          ? "Use a password with 12 to 128 characters."
+          : "Use the private code you saved when you set your password.",
+    );
+    create.textContent = tr(login ? "Create account" : "Back to sign in");
+    reset.hidden = !login;
+  }
+  mode("login");
+  create.onclick = () => mode(action === "login" ? "signup" : "login");
+  reset.onclick = () => mode("reset");
+  submit.disabled = false;
+  form.onsubmit = async (event) => {
+    event.preventDefault();
+    if (submit.disabled) return;
+    submit.disabled = create.disabled = reset.disabled = true;
+    try {
+      const result = await request(
+        action,
+        Object.fromEntries(new FormData(form)),
+      );
+      if (!box.isConnected) return;
+      if (!result.recovery) return proceed(result);
+      const panel = document.querySelector(".signin");
+      panel.innerHTML =
+        "<h1>" +
+        esc(tr("Save your recovery code")) +
+        '</h1><p class="subtitle">' +
+        esc(
+          tr(
+            "Store this code somewhere private. You’ll need it to reset your password. It’s shown only once.",
+          ),
+        ) +
+        '</p><code class="recovery"></code><button class="choice phone">' +
+        esc(tr("I’ve saved my code")) +
+        "</button>";
+      panel.querySelector("code").textContent = result.recovery;
+      panel.querySelector("button").onclick = () => proceed(result);
+    } catch (e) {
+      fail(e);
+    } finally {
+      submit.disabled = create.disabled = reset.disabled = false;
+    }
+  };
 }
 
 let stop = () => {};
@@ -94,6 +181,7 @@ export async function activate(screen, query) {
     }
     const accounts = [
       "login",
+      "email",
       "google",
       "phone",
       "link-phone",
@@ -106,6 +194,13 @@ export async function activate(screen, query) {
       ? await request("providers", {})
       : {};
     if (!box?.isConnected) return;
+    if (screen === "email") {
+      if (config.firebase) {
+        location.replace("#firebase-email");
+        return;
+      }
+      return passwordLogin(form, box, fail);
+    }
     if (screen === "login") {
       const google = $(".signin .google");
       if (!config.google) google.hidden = true;

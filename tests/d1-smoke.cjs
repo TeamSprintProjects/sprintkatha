@@ -87,6 +87,11 @@ const js = buildSync({
       ),
     ]);
     cookie = "__Host-sk_session=local";
+    assert.equal(
+      (await call("v1/select-shop", { user, shop })).body.data.shop,
+      shop,
+    );
+    assert.equal((await call("state")).body.active, shop);
     const read = (revision = -1) =>
       call("state?shop=" + shop + "&revision=" + revision);
     const poll = async (revision) => {
@@ -168,6 +173,10 @@ const js = buildSync({
       200,
     );
     const link = { shop, id: 0, token };
+    cookie = "";
+    assert.equal((await call("statement", link)).status, 401);
+    assert.equal((await call("catalog", { shop, token })).status, 401);
+    cookie = "__Host-sk_session=local";
     const view = await call("statement", link);
     assert.equal(view.status, 200, JSON.stringify(view.body));
     assert.equal(view.body.balance, 3000);

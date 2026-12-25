@@ -5,7 +5,14 @@ import { reads, resources, exportData } from "./resources.js";
 import { grant, issueOwner, ownerRead } from "./owner.js";
 import { access, random, digest, hex } from "./access.js";
 import { createShop } from "../public/js/commands.js";
-import { insertShop, Problem, snapshot, stale, validate } from "./store.js";
+import {
+  insertShop,
+  Problem,
+  snapshot,
+  stale,
+  validate,
+  rememberShop,
+} from "./store.js";
 
 const utf8 = new TextEncoder();
 const lifetime = 7 * 86400;
@@ -232,45 +239,25 @@ export async function handle(request, db, ip, env = {}) {
       versioned &&
       !(
         write
-          ? ["commands", "backups", "exports", "draft-key", "team-export"]
+          ? [
+              "commands",
+              "backups",
+              "exports",
+              "draft-key",
+              "team-export",
+              "select-shop",
+            ]
           : [...reads, ...teamReads]
       ).includes(resource)
     )
       throw new Problem(404, "Resource not available.");
     if (env.SK_PREVIEW_LOCK === "true" && write && action !== "providers")
-      throw new Problem(403, "Use guest mode on this preview.");
+      throw new Problem(403, "Sign-in is disabled on this preview.");
     if (
       !write &&
       (request.method !== "GET" || (action !== "state" && !versioned))
     )
       throw new Problem(405, "Method not available.");
-    if (write && action === "catalog") {
-      const input = await body(request, 4096);
-      await rateLimit(
-        db,
-        sql,
-        "catalog:" + ip,
-        "catalog:" + String(input.shop).slice(0, 64),
-        1200,
-        180,
-      );
-      return reply(await catalog(db, sql, input));
-    }
-    if (write && action === "statement") {
-      const input = await body(request, 4096);
-      await rateLimit(
-        db,
-        sql,
-        "portal:" + ip,
-        "statement:" +
-          String(input.shop).slice(0, 64) +
-          ":" +
-          String(input.id).slice(0, 12),
-        60,
-        120,
-      );
-      return reply(await statement(db, sql, input));
-    }
     const token = request.headers
       .get("cookie")
       ?.split(/;\s*/)
@@ -310,6 +297,35 @@ export async function handle(request, db, ip, env = {}) {
           Date.now(),
         ).first()
       : null;
+    if (write && ["catalog", "statement"].includes(action) && !user)
+      throw invalid();
+    if (write && action === "catalog") {
+      const input = await body(request, 4096);
+      await rateLimit(
+        db,
+        sql,
+        "catalog:" + ip,
+        "catalog:" + String(input.shop).slice(0, 64),
+        1200,
+        180,
+      );
+      return reply(await catalog(db, sql, input));
+    }
+    if (write && action === "statement") {
+      const input = await body(request, 4096);
+      await rateLimit(
+        db,
+        sql,
+        "portal:" + ip,
+        "statement:" +
+          String(input.shop).slice(0, 64) +
+          ":" +
+          String(input.id).slice(0, 12),
+        60,
+        120,
+      );
+      return reply(await statement(db, sql, input));
+    }
     if (versioned) {
       if (!user) throw invalid();
       const ctx = { db, sql, user, hash, requestId };
@@ -317,6 +333,18 @@ export async function handle(request, db, ip, env = {}) {
         return reply(await resources(ctx, resource, url.searchParams));
       if (url.search) throw new Problem(400, "Unexpected query parameters.");
       const data = await body(request, resource === "commands" ? limit : 4096);
+      if (resource === "select-shop") {
+        if (data.user !== user.id)
+          throw new Problem(403, "Check your signed-in account.");
+        if (
+          typeof data.shop !== "string" ||
+          Object.keys(data).some((k) => !["user", "shop"].includes(k))
+        )
+          throw new Problem(400, "Choose a business.");
+        const selected = await rememberShop(sql, user.id, data.shop).first();
+        if (!selected) throw new Problem(404, "Business not found.");
+        return reply({ data: selected });
+      }
       if (resource === "commands") {
         const saved = await operation(
           db,

@@ -2,7 +2,7 @@ import { tr } from "./language.js";
 import { businessTypes } from "./catalog.js";
 import { esc, icon, themeButton } from "./ui.js";
 
-import { loadPreferred, request, guest, saveGuest } from "./session.js";
+import { loadPreferred, request } from "./session.js";
 import { camera } from "./camera.js";
 const steps = [
   ["name", "Business name", "store", "Enter your business name", 48],
@@ -63,8 +63,20 @@ function businessCard() {
  </section>`;
 }
 export async function mountSetup(host, brand) {
-  const editing = location.hash === "#card";
   const route = location.hash;
+  // A direct setup link can load without the main application listener.
+  if (typeof BroadcastChannel === "function") {
+    const channel = new BroadcastChannel("sk-session");
+    channel.onmessage = (e) => {
+      if (e.data === "session") {
+        host.replaceChildren();
+        location.reload();
+      }
+    };
+    window.addEventListener("hashchange", () => channel.close(), {
+      once: true,
+    });
+  }
   let live;
   try {
     live = await loadPreferred();
@@ -83,12 +95,12 @@ export async function mountSetup(host, brand) {
     location.replace("#owner");
     return;
   }
-  const local = guest();
-  const current = live.shop || local.businesses[local.active];
-  // Complete the current book if the guest entered records before setup.
-  const edit = !!live.user || editing || !current.name;
-  const existing = edit ? current.profile || {} : {};
-
+  if (!live.user || !live.shop) {
+    location.replace("#login");
+    return;
+  }
+  const current = live.shop;
+  const existing = current.profile || {};
   host.innerHTML = `<div class="welcome-shell setup-shell">
  <div class="welcome-bar">${brand}<div class="top-actions">${themeButton()}<a class="back" href="#home">${current.name ? tr("Open dashboard") : tr("Skip setup")}${icon("arrow-right", 16)}</a></div></div>
  <main class="setup">
@@ -102,7 +114,7 @@ export async function mountSetup(host, brand) {
  <button type="button" class="primary" id="next"><span>${tr("Next")}</span>${icon("arrow-right", 18)}</button>
  <button class="primary" type="button" id="finish" hidden>${tr("Save business")} ${icon("arrow-right", 17)}</button></div>
  </div>
- <p class="setup-hint">${icon("monitor", 15)}${live.user ? tr("Saved to your account when you finish.") : tr("Local records stay on this device.")}</p>
+ <p class="setup-hint">${icon("monitor", 15)}${tr("Saved to your account when you finish.")}</p>
  </main></div>`;
   const $ = (s) => host.querySelector(s);
   const fields = Array.from(host.querySelectorAll(".entry-step"));
@@ -193,7 +205,7 @@ export async function mountSetup(host, brand) {
       ($("#logo-error").textContent = tr("Could not open this file."));
     reader.readAsDataURL(file);
   };
-  if (edit) {
+  {
     for (const [key, value] of Object.entries({
       ...existing,
       name: current.name,
@@ -281,34 +293,18 @@ export async function mountSetup(host, brand) {
           logo,
         },
       };
-      if (live.user) {
-        await request(
-          "v1/commands",
-          {
-            user: live.user.id,
-            shop: current.id,
-            revision: current.revision,
-            action: "profile",
-            data,
-          },
-          20000,
-          crypto.randomUUID(),
-        );
-      } else {
-        if (local.temporary) throw Error("Allow browser storage first.");
-        const latest = guest();
-        if (JSON.stringify(local) !== JSON.stringify(latest))
-          throw Error("Browser records changed. Reload setup to continue.");
-        if (
-          local.businesses.some(
-            (b) =>
-              (!edit || b !== current) &&
-              b.name.toLowerCase() === data.name.toLowerCase(),
-          )
-        )
-          throw Error("Choose a different business name.");
-        saveGuest(local, edit ? "profile" : "create", data);
-      }
+      await request(
+        "v1/commands",
+        {
+          user: live.user.id,
+          shop: current.id,
+          revision: current.revision,
+          action: "profile",
+          data,
+        },
+        20000,
+        crypto.randomUUID(),
+      );
       history.replaceState(null, "", "#home");
       location.reload();
     } catch (e) {

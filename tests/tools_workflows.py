@@ -84,6 +84,11 @@ def run(browser, profile):
         portal=browser.new_page(**profile,service_workers="block")
         portal.on("dialog",lambda d:d.accept())
         portal.goto(link)
+        portal.get_by_text("Sign in to open this link").wait_for()
+        assert "Alice" not in portal.inner_text("#statement")
+        response=portal.request.post(base+"/api/signup",data=dict(name="Reader",owner="Customer",amount="0",email=str(uuid4())+"@example.org",password="local-test-password"),headers={"Origin":base})
+        assert response.ok
+        portal.reload()
         portal.get_by_text("Statement for Alice").wait_for()
         assert "Primer" not in portal.inner_text("#statement")
         portal.get_by_text("Acknowledge balance").click()
@@ -102,6 +107,11 @@ def run(browser, profile):
         link=page.locator('#modal input[name=url]').input_value()
         catalog=browser.new_page(**profile,service_workers="block")
         catalog.goto(link)
+        catalog.get_by_text("Sign in to open this link").wait_for()
+        assert "Primer" not in catalog.inner_text("#statement")
+        response=catalog.request.post(base+"/api/signup",data=dict(name="Shopper",owner="Customer",amount="0",email=str(uuid4())+"@example.org",password="local-test-password"),headers={"Origin":base})
+        assert response.ok
+        catalog.reload()
         catalog.locator("input").fill("1")
         catalog.get_by_text("Review order").click()
         request=catalog.locator("a").get_attribute("href")

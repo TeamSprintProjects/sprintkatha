@@ -431,7 +431,7 @@ test("Firebase exchanges verified project tokens once and preserves existing own
     }),
   };
   const settings = {};
-  const { call } = fixture(t, settings);
+  const { call, command } = fixture(t, settings);
   const owner = await call("signup", config);
   Object.assign(settings, env);
   const info = (await call("providers", {})).body;
@@ -505,6 +505,37 @@ test("Firebase exchanges verified project tokens once and preserves existing own
   });
   assert.equal(phone.body.created, true);
   assert.equal((await call("state", null, phone.cookie)).status, 200);
+  // Fresh Firebase tokens from another browser must resolve the very
+  // same owner and shop. Provider labels alone are never authentication.
+  for (const [login, identity] of [
+    [google, {}],
+    [again, claims],
+    [
+      phone,
+      {
+        sub: "test-mobile",
+        firebase: { sign_in_provider: "phone" },
+        phone_number: "+923001234567",
+        email: undefined,
+      },
+    ],
+  ]) {
+    const original = (await call("state", null, login.cookie)).body;
+    const write = await command(
+      { body: original, cookie: login.cookie },
+      "in",
+      { name: "Saved payment", amount: "42.73" },
+    );
+    assert.equal(write.status, 200);
+    await call("logout", {}, login.cookie);
+    assert.equal((await call("state", null, login.cookie)).body.user, null);
+    const next = await exchange(identity);
+    assert.equal(next.body.created, false);
+    const remote = (await call("state", null, next.cookie)).body;
+    assert.equal(remote.user.id, original.user.id);
+    assert.equal(remote.active, original.active);
+    assert.deepEqual(remote.shop, write.body.shop);
+  }
 });
 
 test("Firebase stays off without a configured project", async (t) => {
@@ -628,8 +659,13 @@ test("office writes persist and link holders can only view and acknowledge one l
   const token = "a".repeat(64),
     shop = s.body.shop.id;
   await write("share", { id: 0, hash: await digest(token), days: 1 });
+  assert.equal((await call("statement", { shop, id: 0, token })).status, 401);
+  const reader = await call("signup", {
+    ...config,
+    email: "viewer@example.org",
+  });
   const view = (values = {}) =>
-    call("statement", { shop, id: 0, token, ...values });
+    call("statement", { shop, id: 0, token, ...values }, reader.cookie);
   assert.equal((await view({ token: "0".repeat(64) })).status, 404);
   assert.equal((await view({ id: 1 })).status, 404);
   const result = await view();
@@ -672,7 +708,12 @@ test("catalog exposes current public prices, omits owner and costs, and can be r
     days: 7,
     hash: await digest(token),
   });
-  const catalog = () => call("catalog", { token, shop });
+  assert.equal((await call("catalog", { token, shop })).status, 401);
+  const reader = await call("signup", {
+    ...config,
+    email: "reader@example.org",
+  });
+  const catalog = () => call("catalog", { token, shop }, reader.cookie);
   const res = await catalog();
   assert.equal(res.status, 200, res.body.error);
   assert.deepEqual(res.body.products, [
@@ -695,4 +736,44 @@ test("catalog exposes current public prices, omits owner and costs, and can be r
   );
   await write("catalogLink", { hash: "" });
   assert.equal((await catalog()).status, 404);
+});
+
+test("Business selection survives logout on other devices, refuses cross-account switches and is not changed by polling", async (t) => {
+  const { call, command } = fixture(t);
+  const a = await call("signup", config);
+  const b = await call("signup", { ...config, email: "another@example.org" });
+  const other = await command(a, "create", {
+    name: "Second",
+    owner: "Owner",
+    amount: "0",
+  });
+  assert.equal(other.status, 200);
+  const select = (shop, cookie = a.cookie, user = a.body.user.id) =>
+    call("v1/select-shop", { user, shop }, cookie);
+  const saved = await command({ body: other.body, cookie: a.cookie }, "in", {
+    name: "Paid",
+    amount: "5",
+  });
+  assert.equal(saved.status, 200);
+  const second = await call("login", credentials);
+  assert.equal(second.body.active, other.body.active);
+  assert.deepEqual(second.body.shop, saved.body.shop);
+  assert.equal((await select(a.body.active, "")).status, 401);
+  assert.equal((await select(b.body.active)).status, 404);
+  assert.equal((await select(a.body.active, b.cookie)).status, 403);
+  assert.equal((await select(a.body.active)).status, 200);
+  await call("state?shop=" + other.body.active, null, second.cookie);
+  await call("logout", {}, a.cookie);
+  const third = await call("login", credentials);
+  assert.equal(third.body.active, a.body.active);
+  assert.equal(third.body.shops.length, 2);
+  assert.equal(
+    (await call("state?shop=" + other.body.active, null, third.cookie)).body
+      .shop.entries[0].cash,
+    500,
+  );
+  assert.equal(
+    (await call("state", null, b.cookie)).body.active,
+    b.body.active,
+  );
 });

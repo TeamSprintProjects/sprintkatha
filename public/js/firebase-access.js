@@ -4,7 +4,7 @@ import { request } from "./session.js";
 export const firebaseForm = (link = false) => `
 <h1>${link ? tr("Link Firebase") : tr("Email sign-in")}</h1>
 <p class="subtitle" id="firebase-message" role="status">${link ? tr("Use Google or a verified email to add Firebase to this account.") : tr("Use your verified email and password.")}</p>
-<form class="firebase-form">
+<form class="firebase-form" method="post">
 <label class="phone-label" for="fb-email">${tr("Email")}</label>
 <div class="phone-field"><input type="email" name="email" id="fb-email" required maxlength="254" autocomplete="username"></div>
 <div id="password-group">

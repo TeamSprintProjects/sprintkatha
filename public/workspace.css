@@ -354,3 +354,56 @@ body {
 .team-desk form:not([data-kind="filter"]) > * {
   min-width: 0;
 }
+
+/* Account recovery and explicit browser-to-account transfers. */
+#root .guest-banner {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding-inline: 1rem;
+  margin-block: 0.65rem;
+  border-radius: 1rem;
+  background: var(--surface);
+  color: var(--primary);
+}
+#root .guest-banner .link,
+#welcome .signin .auth-links a {
+  min-height: 44px;
+}
+#welcome .signin .auth-links {
+  flex-wrap: wrap;
+  row-gap: 0;
+}
+#welcome .guest-hint {
+  line-height: 1.6;
+  align-items: flex-start;
+  text-align: start;
+}
+#welcome .guest-hint svg {
+  flex-shrink: 0;
+  margin-block-start: 0.2rem;
+}
+.guest-transfer {
+  display: grid;
+  gap: 0.9rem;
+  overflow-wrap: anywhere;
+}
+.guest-transfer label.guest-consent {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  min-height: 44px;
+}
+.guest-transfer .guest-consent input {
+  width: 1.25rem;
+  height: 1.25rem;
+  flex-shrink: 0;
+  accent-color: var(--primary);
+}
+.guest-transfer .pair strong {
+  overflow-wrap: anywhere;
+  min-width: 0;
+}
+.guest-transfer [role="status"]:empty {
+  display: none;
+}

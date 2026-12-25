@@ -14,22 +14,19 @@ const google = `<svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 2
 <path fill="#34A853" d="M12 23c2.97 0 5.46-.98 7.28-2.66l-3.56-2.76c-.98.66-2.23 1.06-3.72 1.06-2.86 0-5.29-1.93-6.16-4.53H2.18v2.84A11 11 0 0 0 12 23Z"/>
 <path fill="#FBBC05" d="M5.84 14.1a6.61 6.61 0 0 1 0-4.2V7.05H2.18a11.01 11.01 0 0 0 0 9.9l3.66-2.85Z"/>
 <path fill="#EA4335" d="M12 5.36c1.62 0 3.06.56 4.2 1.64l3.15-3.15A10.55 10.55 0 0 0 12 1a11 11 0 0 0-9.82 6.05L5.84 9.9A6.57 6.57 0 0 1 12 5.36Z"/></svg>`;
-const guest = () =>
-  `<a class="choice guest" href="#setup">${icon("user", 21)}${tr("Continue as guest")}${icon("arrow-right", 18)}</a>`;
 const choices = () => `
 <h1>${tr("Welcome")}</h1>
-<p class="subtitle">${tr("Choose how to continue to Sprint Katha.")}</p>
+<p class="subtitle">${tr("Sign in to open your saved businesses on any device.")}</p>
 <div class="methods">
 <a class="choice google" href="#google">${google}${tr("Continue with Google")}</a>
-<a class="choice phone" href="#phone">${icon("smartphone", 21)}${tr("Continue with phone")}</a>
+<a class="choice phone email-choice" href="#email">${icon("lock-keyhole", 21)}${tr("Email & password")}</a>
 </div>
-<div class="auth-links"><a href="#email">${tr("Email & password")}</a><a href="#device">${icon("scan", 17)} ${tr("QR sign-in")}</a></div>
-<div class="or">${tr("or")}</div>
-${guest()}
-<p class="guest-hint">${icon("monitor", 16)}${tr("Guest data stays in this browser.")}</p>
+<div class="auth-links"><a class="phone-option" href="#phone">${icon("smartphone", 17)} ${tr("Continue with phone")}</a><a href="#device">${icon("scan", 17)} ${tr("QR sign-in")}</a></div>
+<p class="guest-hint">${icon("monitor", 16)}<span>${tr("Used guest mode before? Sign in on that device, then choose Link guest records in Settings.")}</span></p>
 `;
 const screens = () => ({
   login: choices(),
+  email: firebaseForm(),
   "firebase-email": firebaseForm(),
   "firebase-create": firebaseForm(),
   "firebase-reset": firebaseForm(),
@@ -49,7 +46,7 @@ const info = {
       [
         "store",
         "Choose a business",
-        "Sign in to use your records across devices, or continue as a guest to keep them in this browser. Enter your business details now or finish setup later.",
+        "Sign in to open your saved businesses on any device.",
       ],
       [
         "user-round-plus",
@@ -99,7 +96,7 @@ const info = {
     title: "Privacy policy",
     icon: "shield-check",
     intro:
-      "Guest mode uses this browser’s local storage. Anyone with access to this browser profile can open the same records.",
+      "Existing guest records stay on the original browser. Only link your own records. Linking saves a copy to your signed-in account and leaves the browser copy on this device.",
     sections: [
       [
         "monitor",
@@ -170,7 +167,7 @@ function information(id) {
  <main class="info-page"><div class="info-heading"><span>${icon(page.icon, 26)}</span>
  <h1>${tr(page.title)}</h1></div><p class="intro">${tr(page.intro)}</p>
  <div class="info-sections">${page.sections.map(([symbol, label, text]) => `<section><span>${icon(symbol, 21)}</span><div><h2>${tr(label)}</h2><p>${tr(text)}</p></div></section>`).join("")}</div>
- <div class="info-links">${id === "guide" ? guest() : '<a class="guide" href="#guide" >' + tr("How it works") + icon("arrow-right", 17) + "</a>"}
+ <div class="info-links">${id === "guide" ? back("Back to sign in") : '<a class="guide" href="#guide" >' + tr("How it works") + icon("arrow-right", 17) + "</a>"}
  <div>${policyLinks()}</div></div></main>
  </div>`;
 }
@@ -227,7 +224,6 @@ async function display() {
   const dashboard =
     id.startsWith("tools/") ||
     menu.some(([name]) => name === id) ||
-    id === "email" ||
     /^approve\/[a-f0-9]{64}$/.test(id);
   root.hidden = !dashboard;
   welcome.hidden = dashboard;
@@ -237,7 +233,8 @@ async function display() {
       welcome.replaceChildren();
       window.scrollTo(0, 0);
     }
-    import("./app.js");
+    const app = await import("./app.js");
+    if (currentPage === id) await app.start();
     return;
   }
   document.querySelector("#modal").close();
@@ -250,6 +247,7 @@ async function display() {
     return;
   }
   if (id === "setup" || id === "card") {
+    welcome.replaceChildren();
     await mountSetup(welcome, brand);
     if (location.hash.slice(1) !== id) return;
   } else if (id === "about") {
@@ -283,5 +281,9 @@ async function display() {
   h.focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted && ["#card", "#setup"].includes(location.hash))
+    location.reload();
+});
 window.addEventListener("hashchange", display);
 display();

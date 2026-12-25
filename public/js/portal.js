@@ -1,6 +1,35 @@
 const root = document.querySelector("#statement");
 const [shop, id, token] = location.hash.slice(1).split("/");
 window.onhashchange = () => location.reload();
+function login() {
+  root.replaceChildren();
+  document.title = "Sprint Katha";
+  element("h1", "Sign in to open this link");
+  element(
+    "p",
+    "Sign in to Sprint Katha in another tab, then return here and refresh.",
+  );
+  const a = element("a", "Sign in");
+  a.href = "/#login";
+  a.target = "_blank";
+  a.rel = "noopener noreferrer";
+  a.className = "primary share";
+  element("button", "Refresh").onclick = () => location.reload();
+}
+if (typeof BroadcastChannel === "function") {
+  const channel = new BroadcastChannel("sk-session");
+  channel.onmessage = (e) => {
+    if (e.data === "session") {
+      root.replaceChildren();
+      location.reload();
+    }
+  };
+}
+window.addEventListener("pageshow", (e) => {
+  if (e.persisted) location.reload();
+});
+window.addEventListener("pagehide", () => root.replaceChildren());
+
 function element(tag, text, parent = root) {
   const el = document.createElement(tag);
   el.textContent = text;
@@ -13,10 +42,11 @@ async function load(reply, revision) {
     const response = await fetch("/api/statement", {
       method: "POST",
       cache: "no-store",
-      credentials: "omit",
+      credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ shop, id: Number(id), token, reply, revision }),
     });
+    if (response.status === 401) return login();
     const data = await response.json();
     if (!response.ok) throw Error(data.error);
     const money = (v) => data.currency + " " + (v / 100).toFixed(2);
@@ -75,11 +105,12 @@ async function browse() {
   try {
     const res = await fetch("/api/catalog", {
       method: "POST",
-      credentials: "omit",
+      credentials: "same-origin",
       cache: "no-store",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ shop: id, token }),
     });
+    if (res.status === 401) return login();
     const data = await res.json();
     if (!res.ok) throw Error(data.error);
     document.title = data.business + " · Catalog";

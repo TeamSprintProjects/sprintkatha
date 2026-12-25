@@ -164,14 +164,17 @@ export async function load(shop, revision = -1) {
   return result;
 }
 
-export async function loadPreferred() {
-  const id = preference("shop");
-  try {
-    return await load(id);
-  } catch (error) {
-    if (!id || error.status !== 404) throw error;
-    return load();
-  }
+export function loadPreferred() {
+  return load();
+}
+
+export async function switchShop(user, shop) {
+  const result = await load(shop);
+  if (result.user?.id !== user.id)
+    throw Object.assign(Error("Sign in again to continue."), { status: 401 });
+  const selected = await request("v1/select-shop", { user: user.id, shop });
+  if (selected.data?.shop !== shop) throw Error("Choose a business.");
+  return result;
 }
 
 export function connected(result, previous) {
@@ -180,7 +183,7 @@ export function connected(result, previous) {
   const current = result.shop || previous.businesses[previous.active];
   current.seen = Number(preference("seen." + active) || 0);
   shops[index] = current;
-  preference("shop", active);
+
   return {
     user,
     businesses: shops,

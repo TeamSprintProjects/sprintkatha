@@ -18,7 +18,7 @@ Open http://localhost:3000/. The Node server initializes `.data/counter.sqlite` 
 
 ## First use
 
-The site opens directly on Home. Choose **Settings → Sign in** for account access. The default Home shows Quick links. Use **Edit links** on your first Home visit or **Settings → Customize home** at any time to choose shortcuts and optional sections, then save. **Settings → Language** switches between English, Urdu and Pakistani Pashto. Home and language preferences apply to this browser independently of business records.
+Sign in before opening Home, setup, or any business records. Return with the same account to open your last selected business on another device. For other books use the business switcher. Shared catalogs and statements require both sign-in and a valid link. The default Home shows Quick links. Use **Edit links** on your first Home visit or **Settings → Customize home** at any time to choose shortcuts and optional sections, then save. **Settings → Language** switches between English, Urdu and Pakistani Pashto. Home and language preferences apply to this browser independently of business records.
 
 1. With Firebase enabled, use **Continue with Google** or **Email & password → Create account**. Open the verification link in your inbox, then return and sign in. Signing in before verification requests another link. To recover a password, use **Forgot password?**, open the one-time link and set a new password in Firebase.
 2. Installations without Firebase can use a local password and a private recovery code. Keep this code in a password manager. Before enabling Firebase on an older installation, plan a migration for any original password accounts. Configuring Firebase disables the original password endpoints.
@@ -94,15 +94,16 @@ In **Business setup**, choose a business type. **Inventory → Add stock** opens
 ## Storage and backups
 
 - Signed-in records are server-backed. Account changes require a connection. The active tab checks for updates every 30 seconds and when focus or connectivity returns. Brief failures trigger up to two quick retries for reads. For longer outages, use **Retry now**. Open forms keep their drafts in the tab. If a save reply is lost, the app checks the latest records without automatically submitting the change again. Review entries before trying again. Stale revisions are rejected.
-- Guest books start empty. On first save, Sprint Katha carries forward user-created businesses and balance visibility into `sprint-katha.v2`. The previous `sprint-katha.v1` snapshot stays untouched for recovery, including any entries added inside the former example shops. These records are accessible to anyone using that browser profile, even after you sign out. Hiding balances is a display preference only.
-- To move previous records, open the original business in the original browser and origin, then use **Settings → Download records (JSON)**. Sign in, choose **Settings → Import records**, review totals and choose a unique business name. A valid import creates a separate shop. The original local copy stays on the device. The API accepts requests up to 1.5 MB, including the import envelope.
+- If you used guest mode, keep the original browser profile and site data. Sign in on that device, select **Home → Link guest records** or **Settings → Account → Link guest records** and confirm the destination account. Enter the guest PIN if set, otherwise the original business name (leave blank for an unnamed book). Review counts, choose a unique name and confirm. Repeat for each business. After a lost reply, use **Retry now** on the same device. The app reuses the original operation key.
+- Linking copies a business to your account without overwriting another one or restoring old share permissions. It reads `sprint-katha.v2`, falling back to `sprint-katha.v1` if v2 is absent, and skips former demo books. The original stays on the device. Anyone with browser storage access may read it. A screen PIN cannot protect browser storage. Use a private device. Cleared site data cannot be recovered without an independent backup.
+- For a previously exported JSON file, use **Settings → Import records**. Review totals and choose a unique business name. The API accepts requests up to 1.5 MB including the import envelope.
 - Plain JSON and CSV exports contain private data. Choose **Tools → Backup → Encrypted backup** for a passphrase-protected file. Keep them secure. Arrange database backups and test restoration separately. Account sync does not protect against accidental changes.
 
 ## Cloudflare Pages
 
 Use a separate D1 database for preview deployments. Keep production data out of pull request previews.
 
-1. In Cloudflare, create the database and apply [the base schema](migrations/0001_counter.sql), [access and profiles](migrations/0002_access.sql), [owner sessions and audit logs](migrations/0003_owner.sql), [sync receipts and export history](migrations/0004_sync.sql) and [staff access and record history](migrations/0005_team.sql) in the D1 console. Alternatively, with an authenticated Wrangler CLI, run the following commands for a database named `sprint-katha`.
+1. In Cloudflare, create the database and apply [the base schema](migrations/0001_counter.sql), [access and profiles](migrations/0002_access.sql), [owner sessions and audit logs](migrations/0003_owner.sql), [sync receipts and export history](migrations/0004_sync.sql), [staff access and record history](migrations/0005_team.sql) and [business selection](migrations/0006_business_selection.sql) in the D1 console. Alternatively, with an authenticated Wrangler CLI, run the following commands for a database named `sprint-katha`.
 
    ```sh
    npx wrangler@4 d1 create sprint-katha
@@ -111,6 +112,7 @@ Use a separate D1 database for preview deployments. Keep production data out of 
    npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0003_owner.sql
    npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0004_sync.sql
    npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0005_team.sql
+   npx wrangler@4 d1 execute sprint-katha --remote --file=migrations/0006_business_selection.sql
    ```
 
 2. Connect the repository to Pages with the project root at the repository root, production branch `main`, framework preset **None**, build command `npm run build` and output directory `public` and production variable `NODE_VERSION=24`. Pages compiles `functions/api/[[path]].js` separately. Use a recent compatibility date (tested with 2026-01-01).
