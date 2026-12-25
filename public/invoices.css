@@ -10,8 +10,9 @@
 }
 .invoice-layout .invoice-panel {
   position: sticky;
-  top: 58px;
-  max-height: calc(88dvh - 84px);
+  /* Keep the style label below the sticky dialog header during entry. */
+  top: 80px;
+  max-height: calc(88dvh - 104px);
   overflow: auto;
 }
 .invoice-panel {
@@ -95,8 +96,7 @@
 }
 .invoice-scroll {
   overflow: auto;
-  max-height: 70dvh;
-  overscroll-behavior: contain;
+  overscroll-behavior-x: contain;
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--bg);
@@ -168,6 +168,9 @@
   display: none;
 }
 @media (max-width: 800px) {
+  .invoice-scroll {
+    max-height: 70dvh;
+  }
   .invoice-layout {
     grid-template-columns: minmax(0, 1fr);
     gap: 16px;

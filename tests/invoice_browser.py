@@ -68,6 +68,13 @@ def exercise(browser,profile):
             put('description','Work '+str(i+2))
             put('rate','1')
         expect(p.locator('.invoice-page')).to_have_count(2)
+        if not profile:
+            p.locator('#modal').evaluate('m=>m.scrollTop=320')
+            assert p.locator('#modal').evaluate("""m=>m.scrollTop>0 &&
+                m.querySelector('.invoice-controls label').getBoundingClientRect().top >=
+                m.querySelector('.section').getBoundingClientRect().bottom &&
+                m.querySelector('.invoice-scroll').scrollHeight <=
+                m.querySelector('.invoice-scroll').clientHeight+1""")
         p.locator('[data-zoom]').click()
         fits(p)
         p.locator('[data-zoom]').click()
