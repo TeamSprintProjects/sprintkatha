@@ -20,8 +20,15 @@ def workflow(browser,profile):
         return r.json()
     def tap(p,a):
         p.locator(f'[data-action="{a}"]:visible').first.click()
+    def local_providers_ready(p):
+        # The local server has no Google provider. Wait for its response to
+        # be applied before navigating again, especially on mobile WebKit.
+        p.locator(".signin .google[hidden]").wait_for(state="attached")
+        assert not p.locator("#access-error").inner_text()
     def login(p,email):
-        p.goto(base+"/#login")
+        if p.url != base+"/#login":
+            p.goto(base+"/#login")
+        local_providers_ready(p)
         p.locator('a[href="#email"]').click()
         p.locator("#fb-email").fill(email)
         p.locator("#fb-password").fill("testing-password")
@@ -30,7 +37,7 @@ def workflow(browser,profile):
     def signout(p):
         p.evaluate("location.hash='settings'")
         tap(p,"logout")
-        p.locator(".signin .google",has_text="Google").wait_for(state="attached")
+        local_providers_ready(p)
         assert state(p)=={"user":None}
         assert not p.locator("#root #main").count()
     def submit(p):
@@ -58,6 +65,7 @@ def workflow(browser,profile):
         original=device()
         email=str(uuid4())+"@example.org"
         original.goto(base+"/#login")
+        local_providers_ready(original)
         original.evaluate("""async()=>{
           const {newBusiness}=await import('/js/ledger.js');
           const {change}=await import('/js/commands.js');
@@ -74,6 +82,7 @@ def workflow(browser,profile):
             original.goto(base+"/"+path)
             original.wait_for_url("**/#login")
             original.locator(".signin").wait_for()
+            local_providers_ready(original)
             assert not original.locator('[data-action="guest"], a.guest, #main, #finish').count()
             assert "Guest customer" not in original.locator("body").inner_text()
             check_size(original)
@@ -81,6 +90,7 @@ def workflow(browser,profile):
             original.evaluate("v=>localStorage.setItem('sk.language',v)",lang)
             original.reload()
             original.locator(".signin .email-choice").wait_for()
+            local_providers_ready(original)
             assert original.locator("html").get_attribute("dir")==("ltr" if lang=="en" else "rtl")
             check_size(original)
             assert original.locator(".signin .email-choice").bounding_box()["height"]>=44
