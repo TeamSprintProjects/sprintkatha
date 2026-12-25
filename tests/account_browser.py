@@ -41,6 +41,20 @@ def workflow(browser,profile):
     def check_size(p):
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth+1")
     try:
+        # A browser can refuse service-worker registration. Keep the status
+        # below the recovery instructions even on very small screens.
+        blocked=device()
+        blocked.set_viewport_size({"width":320,"height":740})
+        blocked.add_init_script("""Object.defineProperty(navigator, 'serviceWorker', {
+          configurable:true,value:{register:async()=>{throw Error('Offline files blocked')}}
+        })""")
+        blocked.goto(base+"/#login")
+        note=blocked.locator(".signin .install-status")
+        expect(note).to_contain_text("Offline files unavailable")
+        hint=blocked.locator(".guest-hint").bounding_box()
+        assert note.bounding_box()["y"]>=hint["y"]+hint["height"]-1
+        assert not blocked.locator("#toast").text_content()
+        check_size(blocked)
         original=device()
         email=str(uuid4())+"@example.org"
         original.goto(base+"/#login")
