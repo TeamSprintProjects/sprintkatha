@@ -31,6 +31,7 @@ export function validate(fn) {
 const metadata = (shop) =>
   JSON.stringify({
     ...shop.profile,
+    ...(shop.invoiceBook ? { invoiceBook: shop.invoiceBook } : {}),
     ...(shop.catalogLink ? { catalogLink: shop.catalogLink } : {}),
     ...(shop.receipts ? { receipts: shop.receipts } : {}),
     ...(shop.office?.length ? { office: shop.office } : {}),
@@ -60,7 +61,7 @@ export function insertShop(sql, uid, id, shop) {
       ),
     );
   }
-  if (shop.profile || shop.office?.length || shop.receipts)
+  if (shop.profile || shop.office?.length || shop.receipts || shop.invoiceBook)
     statements.push(
       sql("INSERT INTO shop_profiles VALUES(?,?)", id, metadata(shop)),
     );
@@ -144,10 +145,10 @@ export async function snapshot(db, sql, user, id, revision) {
   );
   for (const r of rows.results) shop[r.kind].push(JSON.parse(r.payload));
   if (profiles.results[0]) {
-    const { office, receipts, catalogLink, ...profile } = JSON.parse(
-      profiles.results[0].profile,
-    );
+    const { office, receipts, catalogLink, invoiceBook, ...profile } =
+      JSON.parse(profiles.results[0].profile);
     if (catalogLink) shop.catalogLink = catalogLink;
+    if (invoiceBook) shop.invoiceBook = invoiceBook;
     if (office) shop.office = office;
     if (receipts) shop.receipts = receipts;
     if (Object.keys(profile).length) shop.profile = profile;
@@ -225,6 +226,7 @@ export async function execute(
     ...profile,
   });
   const prior = business(shop);
+  const priorStyle = shop.invoiceBook?.style || 1;
   const officeIndex = shop.office?.length || 0;
   const previousReceipt =
     action === "attachment" && data.kind === "entries"
@@ -243,6 +245,17 @@ export async function execute(
   });
   if (plan.command) validate(() => change(shop, plan.command, plan.fields));
   log.add("business", id, prior, business(shop));
+  if (action === "invoiceStyle")
+    log.add(
+      "business",
+      id,
+      { invoiceStyle: priorStyle },
+      { invoiceStyle: shop.invoiceBook.style },
+    );
+  if (action === "invoice")
+    log.add("business", id, null, {
+      customInvoices: shop.invoiceBook.documents.length,
+    });
   if (action === "office") {
     const {
       kind,
@@ -336,6 +349,8 @@ export async function execute(
       );
   }
   if (
+    action === "invoice" ||
+    action === "invoiceStyle" ||
     action === "profile" ||
     action === "catalogLink" ||
     action === "office" ||

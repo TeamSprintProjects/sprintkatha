@@ -1,3 +1,4 @@
+import { changeInvoice, restoreInvoices } from "./invoice-model.js";
 import {
   officeCommand,
   restoreOffice,
@@ -442,7 +443,15 @@ export function change(db, action, d) {
   check(stamp <= Date.now(), "Future transactions must be scheduled.");
   if (
     locked &&
-    !["share", "catalogLink", "profile", "edit", "attachment"].includes(action)
+    ![
+      "share",
+      "catalogLink",
+      "profile",
+      "edit",
+      "attachment",
+      "invoice",
+      "invoiceStyle",
+    ].includes(action)
   ) {
     const effective =
       when ||
@@ -501,6 +510,10 @@ export function change(db, action, d) {
   if (account) check(!account.archived, "Restore this account first.");
   if (action === "credit") ledgerGuard(db, d.id);
   switch (action) {
+    case "invoice":
+    case "invoiceStyle":
+      changeInvoice(db, action, d);
+      break;
     case "office": {
       officeCommand(db, d);
       if (d.kind === "product")
@@ -870,6 +883,7 @@ export function change(db, action, d) {
       check(
         (db.profile?.currency || "PKR") === next.currency ||
           (!db.entries.length &&
+            !db.invoiceBook?.documents.length &&
             !db.stock.length &&
             !db.opening &&
             !db.parties.length),
@@ -1590,6 +1604,8 @@ export function restore(file, name) {
       });
     }
   });
+  if (source.invoiceBook !== undefined)
+    db.invoiceBook = restoreInvoices(source.invoiceBook);
   if (source.office) restoreOffice(db, source.office);
   if (source.receipts) {
     check(

@@ -1,3 +1,4 @@
+import { embedArt } from "./invoice-render.js";
 import { esc, btn } from "./ui.js";
 import { tr } from "./language.js";
 import { request } from "./session.js";
@@ -19,6 +20,7 @@ export function printTools(modal, db) {
   const profile = db.profile || {};
   const target = modal.querySelector(".inner");
   const labels = !!target.querySelector("figure");
+  const invoice = !!target.querySelector(".invoice-panel");
   const logoTag = /^data:image\/(?:png|webp|jpeg);base64,[\w+/]+=*$/.test(
     logo || "",
   )
@@ -30,7 +32,7 @@ export function printTools(modal, db) {
   );
   print.insertAdjacentHTML(
     "beforebegin",
-    `<div class="paper-tools"><label>${tr("Paper")}<select id="paper"><option value="a4">A4${labels ? " · " + tr("Labels") : ""}</option><option value="58">58 mm</option><option value="80">80 mm</option></select></label>${btn("save-print", "Save printable copy", "link")}</div>`,
+    `<div class="paper-tools"><label>${tr("Paper")}<select id="paper"><option value="a4">A4${invoice ? " · " + tr("Invoice") : ""}${labels ? " · " + tr("Labels") : ""}</option>${invoice && target.querySelector(".receipt") ? '<option value="receipt">A4 · ' + tr("Receipt") + "</option>" : ""}<option value="58">58 mm</option><option value="80">80 mm</option></select></label>${btn("save-print", "Save printable copy", "link")}</div>`,
   );
 }
 let active;
@@ -52,7 +54,8 @@ if (typeof window !== "undefined") {
 
 export async function outputDocument(state, db, modal, save) {
   const source = modal.querySelector(".inner"),
-    format = modal.querySelector("#paper")?.value || "a4";
+    selected = modal.querySelector("#paper")?.value || "a4",
+    format = selected === "receipt" ? "a4" : selected;
   if (!["a4", "58", "80"].includes(format)) return;
   await permit(state, db, "print");
   if (
@@ -68,6 +71,8 @@ export async function outputDocument(state, db, modal, save) {
   sheet.id = "print-sheet";
   sheet.className = "paper-" + format;
   const copy = source.cloneNode(true);
+  const pages = selected === "a4" ? copy.querySelector(".invoice-pages") : null;
+  copy.querySelector(".invoice-panel")?.remove();
   const labels = copy.querySelector("figure");
   const canvases = source.querySelectorAll("canvas");
   copy.querySelectorAll("canvas").forEach((canvas, i) => {
@@ -89,7 +94,18 @@ export async function outputDocument(state, db, modal, save) {
   });
   const title = document.createElement("h1");
   title.textContent = modal.querySelector("h2").textContent;
-  if (labels) {
+  if (pages) {
+    sheet.classList.add("styled-invoice");
+    sheet.append(...pages.children);
+    try {
+      await embedArt(sheet);
+    } catch (e) {
+      if (active === sheet) clearPrint();
+      throw e;
+    }
+    if (active !== sheet || !source.isConnected || !modal.open || state.hidden)
+      return;
+  } else if (labels) {
     sheet.classList.add("labels");
     sheet.append(...copy.querySelectorAll("figure"));
   } else {
@@ -121,7 +137,9 @@ export async function outputDocument(state, db, modal, save) {
   rule.id = "page-rule";
   rule.textContent =
     format === "a4"
-      ? "@page{size:A4;margin:12mm}"
+      ? pages
+        ? "@page{size:A4;margin:8mm} #print-sheet.styled-invoice{width:100%;max-width:190mm;margin:0 auto} #print-sheet .invoice-page{width:100%;height:auto;break-inside:avoid;page-break-inside:avoid} #print-sheet .invoice-page+.invoice-page{break-before:page;page-break-before:always}"
+        : "@page{size:A4;margin:12mm}"
       : "@page{size:" +
         format +
         "mm " +
@@ -152,7 +170,7 @@ export async function outputDocument(state, db, modal, save) {
   a.href = URL.createObjectURL(
     new Blob([html], { type: "text/html;charset=utf-8" }),
   );
-  a.download = "Sprint-Katha-" + format + ".html";
+  a.download = "Sprint-Katha-" + (pages ? "invoice-" : "") + format + ".html";
   a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 5000);
   clearPrint();

@@ -244,7 +244,7 @@ export async function ownerRead({ db, sql, data, access }) {
   );
   if (!shops[0]) throw missing();
   const info = shops[0];
-  const { office, receipts, catalogLink, ...profile } = JSON.parse(
+  const { office, receipts, catalogLink, invoiceBook, ...profile } = JSON.parse(
     info.profile || "{}",
   );
   info.profile = profile;

@@ -811,16 +811,6 @@ export async function desk([k, b, c, d], ctx) {
           await qr(modal.querySelector("canvas"), v.text);
         },
       );
-    case "membership":
-      return display(
-        "<p>Business tools are available without a subscription. Paid checkout is unavailable.</p>" +
-          go("settings", "Settings"),
-      );
-    case "operator":
-      return display(
-        "<p>Only the configured platform owner can open the administrative console.</p>" +
-          '<a href="#owner" class="primary share">Owner console</a>',
-      );
     case "connections": {
       const p = await request("providers", {});
       return display(

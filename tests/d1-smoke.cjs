@@ -231,6 +231,8 @@ const js = buildSync({
       (await call("v1/work?shop=" + shop + "&view=entries")).status,
       403,
     );
+    assert.equal((await write(11, "invoiceStyle", { style: 7 })).status, 403);
+    assert.equal((await write(11, "invoice", { document: {} })).status, 403);
     const payment = await write(11, "settle", { id: 0, amount: "10" });
     assert.equal(payment.status, 200);
     assert.equal(payment.body.data.entries, undefined);
@@ -242,6 +244,35 @@ const js = buildSync({
     assert.equal((await write(12, "revoke", { member })).status, 200);
     cookie = "__Host-sk_session=employee";
     assert.equal((await call("v1/work?shop=" + shop)).status, 404);
+    cookie = ownerCookie;
+    const document = {
+      number: "C-1",
+      date: "2026-01-02",
+      seller: "Shop",
+      customer: "Account",
+      rows: [{ qty: "2", rate: "9.15", description: "Service" }],
+    };
+    assert.equal((await write(13, "invoiceStyle", { style: 22 })).status, 400);
+    assert.equal((await write(13, "invoiceStyle", { style: 14 })).status, 200);
+    const op = crypto.randomUUID();
+    const before = (await read()).body.shop;
+    assert.equal((await write(14, "invoice", { document }, op)).status, 200);
+    assert.equal((await write(14, "invoice", { document }, op)).status, 200);
+    assert.equal((await write(15, "invoice", { document })).status, 400);
+    const after = (await read()).body.shop;
+    assert.deepEqual(after.invoiceBook, { style: 14, documents: [document] });
+    assert.deepEqual(after.entries, before.entries);
+    assert.deepEqual(after.stock, before.stock);
+    assert.equal(after.revision, 15);
+    const backup = await call("v1/backups", {
+      shop,
+      revision: 15,
+      format: "json",
+    });
+    assert.deepEqual(backup.body.data.business.invoiceBook, after.invoiceBook);
+    console.log(
+      "D1 invoice access, style, duplicate rejection, replay, backup and stock isolation passed",
+    );
     console.log(
       "D1 membership, role checks, payment, history and revocation passed",
     );

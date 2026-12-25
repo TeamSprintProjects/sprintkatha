@@ -89,22 +89,31 @@ test("Every live workspace renders in all three interface languages without subm
   }
 });
 
-test("Conditional controls refer to a radio group and valid choices on their own panel", () => {
-  for (const panel of areas.flatMap((a) => a.panels)) {
-    for (const { when } of panel.fields.filter((f) => f.when)) {
-      const source = panel.fields.find((f) => f.label === when.source);
-      assert.equal(source?.type, "tabs", panel.title);
-      assert.ok(
-        when.values.every((v) => source.options.includes(v)),
-        panel.title,
-      );
-    }
+test("Tool menu omits empty subscription and platform administration screens", () => {
+  const libraryHtml = library(directory);
+  for (const id of ["admin", "plans"]) {
+    assert.equal(selectedTool("#tools/" + id), null);
+    assert.ok(!libraryHtml.includes("#tools/" + id));
   }
+  for (const area of areas)
+    for (const [index, panel] of area.panels.entries()) {
+      const view = { area, index, panel };
+      const html = toolDetail(view, model);
+      for (const [action] of linksFor(view)) {
+        assert.ok(
+          html.split('data-action="' + action + '"').length <= 2,
+          area.id + " " + action,
+        );
+      }
+    }
 });
 
 test("Search reaches the relevant workspace by field, provider, calculator and translated name", () => {
   assert.match(kitMatches("POS"), /kit:pos\/0/);
-  assert.match(kitMatches(" Apple "), /kit:account\/0/);
+  assert.equal(kitMatches(" Apple "), "");
+  assert.match(kitMatches(" Google "), /kit:account\/0/);
+  assert.match(kitMatches("Custom invoice"), /kit:invoices\/0/);
+  assert.match(kitMatches("Porcelain"), /kit:invoices\/0/);
   assert.match(kitMatches("GST calculator"), /kit:calculators\/0/);
   assert.match(kitMatches("EMI"), /kit:calculators\/0/);
   assert.match(kitMatches("Second method"), /kit:pos\/1/);

@@ -25,6 +25,7 @@ const shortcuts = [
     color,
     id + ".svg",
   ]),
+  ["custom-invoice", "Custom invoice", "receipt-text", "violet"],
   ["customer", "Add customer", "user-round-plus", "blue"],
   ["supplier", "Add supplier", "truck-plus", "green"],
   ["calc", "Calculator", "calculator", "violet"],

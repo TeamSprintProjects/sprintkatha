@@ -1,3 +1,11 @@
+import {
+  invoicePanel,
+  bindInvoice,
+  customInvoice,
+  invoiceHistory,
+  openInvoice,
+} from "./invoices.js";
+import { saleDocument } from "./invoice-render.js";
 import { hasGuestBooks, linkGuest } from "./link-guest.js";
 import { teamDesk } from "./team.js";
 import { qr } from "./access.js";
@@ -197,7 +205,13 @@ function signOut(reason) {
   window.history.replaceState(null, "", "/#login");
   location.reload();
 }
-async function update(action, data, notice = "", destination = "") {
+async function update(
+  action,
+  data,
+  notice = "",
+  destination = "",
+  keepOpen = false,
+) {
   if (busy) return;
   sequence++;
   lock(true);
@@ -238,7 +252,7 @@ async function update(action, data, notice = "", destination = "") {
       setSyncIssue(null);
       channel?.postMessage("refresh");
     }
-    modal.close();
+    if (!keepOpen) modal.close();
     if (destination) navigate(destination);
     else render();
     lock(false);
@@ -871,7 +885,10 @@ function listPage() {
   } else if (page === "bills") {
     label = "Bill history";
     tabs = billFilters;
-    control = primary("bill", "New bill");
+    control =
+      primary("bill", "New bill") +
+      btn("custom-invoice", "Custom invoice", "secondary") +
+      go("invoice-history", "Custom invoices");
     const bills = db.entries.filter((t) => t.bill && !isReversed(t));
     metrics = [
       ["Active bills", bills.length],
@@ -1211,6 +1228,7 @@ function error(text) {
 }
 let opener;
 function show(name, body) {
+  modal.onscroll = null;
   modal.innerHTML =
     title(name, tool("close", "x", "Close")) +
     '<div class="inner">' +
@@ -1411,6 +1429,9 @@ function party(id) {
       (prefs.blocked ? pair("New credit", "Blocked") : "") +
       (p.promise ? pair("Promise to pay", esc(p.promise)) : "") +
       (prefs.note ? pair("Notes", esc(prefs.note)) : "") +
+      (!p.supplier && !state.hidden
+        ? go("custom-invoice:" + id, "Custom invoice")
+        : "") +
       go("party-edit:" + id, "Edit account") +
       go("desk:new:contact:" + id, "Account preferences") +
       go("desk:adjustment:" + id, "Advance or adjustment") +
@@ -1684,12 +1705,34 @@ function resumeBill() {
   }
   billTotal();
 }
+function invoiceContext() {
+  return {
+    db,
+    modal,
+    show,
+    money,
+    error,
+    saveStyle: (style) => update("invoiceStyle", { style }, "", "", true),
+    async save(document) {
+      const saved = await update("invoice", { document }, "Invoice saved");
+      if (saved)
+        openInvoice(
+          invoiceContext(),
+          db.invoiceBook.documents.findIndex(
+            (d) => d.number === document.number,
+          ),
+        );
+    },
+  };
+}
+let paintDraft;
 function bill() {
-  if (!db.stock.some((p) => p.qty > 0))
+  if (!db.stock.some((p) => p.qty > 0 && !p.archived))
     return show(
       tr("New bill"),
       empty("Add stock before creating a bill.", "package") +
-        primary("stock", "Add stock"),
+        primary("stock", "Add stock") +
+        btn("custom-invoice", "Custom invoice", "secondary"),
     );
   const items = db.stock
     .map(
@@ -1739,7 +1782,7 @@ function bill() {
     .join("");
   show(
     tr("New bill"),
-    "<p>" +
+    '<div class="invoice-layout"><div class="invoice-summary"><p>' +
       esc(modeLabel()) +
       "</p>" +
       scanButton("bill", "Scan product") +
@@ -1790,7 +1833,10 @@ function bill() {
       '<div id="total"></div>' +
       btn("quote", "Save customer quote", "secondary") +
       btn("hold", "Hold bill", "secondary") +
-      btn("record", "Save bill", "primary"),
+      btn("record", "Save bill", "primary") +
+      "</div>" +
+      invoicePanel(db) +
+      "</div>",
   );
   for (const el of modal.querySelectorAll("[data-product]"))
     el.hidden = !!db.stock[el.dataset.product].archived;
@@ -1833,6 +1879,7 @@ function bill() {
     if (!$("#tax").checked) $("#taxIncluded").checked = false;
     billTotal();
   };
+  paintDraft = bindInvoice(invoiceContext());
   billTotal();
 }
 function billTotal() {
@@ -1880,7 +1927,39 @@ function billTotal() {
       $("#total").innerHTML += pair("Cash change", money(change));
     }
     valid = total > 0;
+    const remaining = total - payment.cash - (payment.funds || 0);
+    paintDraft?.(
+      valid
+        ? saleDocument(
+            db,
+            {
+              lines,
+              time: Date.now(),
+              ...payment,
+              delta: remaining,
+              party: billAccount === "" ? null : +billAccount,
+              name:
+                billAccount === ""
+                  ? "Walk-in customer"
+                  : db.parties[+billAccount].name,
+              due: billAccount === "" ? "" : $('[name="due"]').value,
+              method: payment.funds
+                ? payment.cash || remaining
+                  ? "Split"
+                  : "Digital"
+                : remaining
+                  ? payment.cash
+                    ? "Split"
+                    : "Credit"
+                  : "Cash",
+            },
+            remaining,
+            true,
+          )
+        : null,
+    );
   } catch (e) {
+    paintDraft?.(null);
     $("#error").textContent = tr(e.message);
   }
   $('[data-action="record"]').disabled = !valid;
@@ -1896,13 +1975,16 @@ function billTotal() {
       (cart[i] || 0) >= p.qty;
   });
 }
-function invoiceActions(t) {
-  const biz = latest(db, "business") || {};
-  const due = t.delta
+function billDue(t) {
+  return t.delta
     ? creditBills(db, stats.all, dayKey(Date.now())).find(
         (x) => x.t.bill === t.bill,
       )?.rest || 0
     : 0;
+}
+function invoiceActions(t) {
+  const biz = latest(db, "business") || {};
+  const due = billDue(t);
   const no = (biz.prefix || "#") + t.bill;
   const text = [
     db.name,
@@ -1986,9 +2068,13 @@ function details(i) {
       (t.lines || [])
         .map((x) => pair(productTitle(x) + " × " + x.qty, money(lineTotal(x))))
         .join("");
+  const styled = t.bill && !reversed && !state.hidden;
   show(
     t.bill ? tr("Bill #") + t.bill : entryLabel(t),
-    content +
+    (styled
+      ? '<div class="invoice-layout"><div class="invoice-summary">'
+      : "") +
+      content +
       go(
         "desk:photo:entries:" + number,
         db.receipts?.[number] ? "View receipt image" : "Attach receipt image",
@@ -2024,8 +2110,10 @@ function details(i) {
             ? go("desk:view:" + t.office, "View linked record")
             : t.supplierReturn
               ? ""
-              : go("reverse:" + i, "Reverse entry")),
+              : go("reverse:" + i, "Reverse entry")) +
+      (styled ? "</div>" + invoicePanel(db) + "</div>" : ""),
   );
+  if (styled) bindInvoice(invoiceContext())(saleDocument(db, t, billDue(t)));
   const canvas = modal.querySelector("#paymentQR");
   if (canvas)
     void qr(canvas, latest(db, "business").payment).catch(() =>
@@ -2715,6 +2803,10 @@ async function route(action) {
   if (
     state.hidden &&
     [
+      "custom-invoice",
+      "invoice-view",
+      "invoice-copy",
+      "invoice-history",
       "new-plan",
       "party-edit",
       "staff-edit",
@@ -3127,6 +3219,14 @@ async function route(action) {
     }
     case "product":
       return stockForm(i);
+    case "custom-invoice":
+      return customInvoice(invoiceContext(), {}, b == null ? null : i);
+    case "invoice-view":
+      return openInvoice(invoiceContext(), i);
+    case "invoice-copy":
+      return customInvoice(invoiceContext(), db.invoiceBook?.documents[i]);
+    case "invoice-history":
+      return invoiceHistory(invoiceContext());
     case "bill":
       resumedKey = "";
       cart = {};
@@ -3352,6 +3452,7 @@ document.addEventListener("keydown", (e) => {
 });
 modal.addEventListener("close", () => {
   if (!modal.open) {
+    paintDraft = null;
     modal.innerHTML = "";
     if (opener?.isConnected && !opener.closest("[hidden]"))
       opener.focus({ preventScroll: true });

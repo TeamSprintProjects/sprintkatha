@@ -28,10 +28,10 @@ const routes = {
     "periodReport",
   ],
   invoices: [
-    "business documents",
-    "bill",
-    "documents business",
-    "documents returns",
+    "custom-invoice invoice-history business",
+    "bill custom-invoice",
+    "invoice-history documents business",
+    "invoice-history documents returns",
   ],
   inventory: [
     "stock product archived",
@@ -111,7 +111,7 @@ const routes = {
     "activity consolidated",
   ],
   targets: ["target saving", "task watch"],
-  account: ["welcome", "settings", "devices privacy"],
+  account: ["devices link-guest", "settings", "devices privacy"],
   business: ["setup business share-card", "business", "branch switch new"],
   alerts: ["watch", "alertsPref"],
   offline: ["pending sync", "pending"],
@@ -125,15 +125,16 @@ const routes = {
   preferences: [
     "customize settings",
     "defaults business",
-    "business documents",
+    "custom-invoice invoice-history business",
     "settings",
   ],
-  plans: ["membership", "membership"],
   help: ["guide terms privacy-policy", "support"],
   integrations: ["connections", "activity"],
-  admin: ["operator", "operator", "operator", "operator", "operator"],
 };
 const actions = {
+  "link-guest": "Link guest records",
+  "custom-invoice": "Custom invoice",
+  "invoice-history": "Custom invoices",
   bill: "New bill",
   "scan:bill": "Scan product",
   cash: "Cash book",
@@ -231,10 +232,8 @@ export const commands = {
   cashImport: "Import transactions",
   lang: "Language",
   defaults: "Entry defaults",
-  membership: "Plan availability",
   support: "Prepare support request",
   connections: "Connection status",
-  operator: "Administrator access",
 };
 export function linksFor(view) {
   return routes[view.area.id][view.index].split(" ").map((k) => {
@@ -340,9 +339,8 @@ export function livePanel(view, { db, stats, money, hidden }) {
     ? '<p class="quiet">' + esc(tr("Show balances to continue.")) + "</p>"
     : "";
   const info = {
-    admin: "Administrative records require a verified platform owner session.",
-    plans:
-      "Paid subscriptions are not enabled. Existing business tools remain available.",
+    invoices:
+      "Choose a style on any bill or custom invoice. Your choice becomes the default for this business.",
     integrations:
       "Connections reflect provider configuration. No credentials are entered here.",
     groups: "Group balances are separate from the shop’s cash.",
@@ -404,12 +402,10 @@ function summaryPanel(view, db, stats, money) {
   if (
     [
       "offline",
-      "admin",
       "integrations",
       "account",
       "security",
       "help",
-      "plans",
       "region",
       "preferences",
       "backup",

@@ -12,6 +12,8 @@ const fields = {
   catalogLink: "hash days phone",
   share: "id hash days",
   office: "kind values",
+  invoice: "document",
+  invoiceStyle: "style",
   archive: "kind id archived",
   bulk: "kind rows",
   balance: "id amount type note wallet date",
